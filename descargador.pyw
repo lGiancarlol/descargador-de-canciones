@@ -429,7 +429,45 @@ def parsear_porcentaje(texto):
     return max(0.0, min(100.0, float(coincidencia.group(1))))
 
 
+def _enriquecer_path():
+    """Agrega rutas comunes de winget/FFmpeg/Node al PATH para funcionar sin reiniciar el PC."""
+    actual = os.environ.get("PATH", "")
+    existentes = {os.path.normcase(p.strip()) for p in actual.split(os.pathsep) if p.strip()}
+    candidatas = []
+
+    local = os.environ.get("LOCALAPPDATA", "")
+    prog = os.environ.get("PROGRAMFILES", "")
+    prog86 = os.environ.get("PROGRAMFILES(X86)", "")
+
+    for base in (
+        os.path.join(local, "Microsoft", "WinGet", "Links"),
+        os.path.join(prog, "nodejs"),
+        os.path.join(prog86, "nodejs"),
+        os.path.join(local, "Programs", "nodejs"),
+        os.path.join(prog, "FFmpeg", "bin"),
+        r"C:\ffmpeg\bin",
+    ):
+        if base and Path(base).is_dir():
+            candidatas.append(base)
+
+    # Paquetes winget de Gyan.FFmpeg cuando aun no se refresca el PATH del sistema.
+    paquetes = Path(local) / "Microsoft" / "WinGet" / "Packages" if local else None
+    if paquetes and paquetes.is_dir():
+        try:
+            for carpeta in paquetes.glob("Gyan.FFmpeg*"):
+                for ff in carpeta.rglob("ffmpeg.exe"):
+                    candidatas.append(str(ff.parent))
+                    break
+        except OSError:
+            pass
+
+    nuevas = [c for c in candidatas if os.path.normcase(c) not in existentes]
+    if nuevas:
+        os.environ["PATH"] = os.pathsep.join(nuevas + ([actual] if actual else []))
+
+
 def comprobar():
+    _enriquecer_path()
     faltantes = []
     if not PYTHON.exists() or importlib.util.find_spec("yt_dlp") is None:
         faltantes.append("yt-dlp")
@@ -441,7 +479,7 @@ def comprobar():
     if "yt-dlp" in faltantes:
         return "Falta yt-dlp. Ejecuta primero Instalar.bat y vuelve a abrir el descargador."
     lista = " y ".join(faltantes)
-    return f"No encuentro {lista}. Ejecuta Instalar.bat y reinicia el PC."
+    return f"No encuentro {lista}. Ejecuta Instalar.bat y vuelve a intentarlo."
 
 
 class BusEventos:
