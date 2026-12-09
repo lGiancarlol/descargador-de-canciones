@@ -9,10 +9,13 @@ const els = {
   soundIconOff: $("soundIconOff"),
   btnColorPicker: $("btnColorPicker"),
   colorPopover: $("colorPopover"),
+  btnThemeDark: $("btnThemeDark"),
+  btnThemeLight: $("btnThemeLight"),
   colorPresets: $("colorPresets"),
   btnResetColor: $("btnResetColor"),
   customColorInput: $("customColorInput"),
   customColorHex: $("customColorHex"),
+  coverAccentToggle: $("coverAccentToggle"),
   transportLabel: $("transportLabel"),
   transportPct: $("transportPct"),
   globalRailFill: $("globalRailFill"),
@@ -35,6 +38,8 @@ const els = {
   btnDownload: $("btnDownload"),
   btnDownloadLabel: $("btnDownloadLabel"),
   btnStop: $("btnStop"),
+  viewTabs: $("viewTabs"),
+  viewTabsPill: $("viewTabsPill"),
   tabQueue: $("tabQueue"),
   tabHistory: $("tabHistory"),
   tabQueueCount: $("tabQueueCount"),
@@ -59,6 +64,7 @@ const els = {
   liveLastWrap: $("liveLastWrap"),
   liveLastText: $("liveLastText"),
   queueViewport: $("queueViewport"),
+  historyViewport: $("historyViewport"),
   emptyQueue: $("emptyQueue"),
   emptySamples: $("emptySamples"),
   btnJumpHistory: $("btnJumpHistory"),
@@ -86,6 +92,9 @@ const els = {
   playerCurrentTime: $("playerCurrentTime"),
   playerSeek: $("playerSeek"),
   playerDuration: $("playerDuration"),
+  btnMute: $("btnMute"),
+  volIconOn: $("volIconOn"),
+  volIconMute: $("volIconMute"),
   playerVolume: $("playerVolume"),
   btnPlayerReveal: $("btnPlayerReveal"),
   btnPlayerClose: $("btnPlayerClose"),
@@ -100,6 +109,8 @@ const state = {
   incrustar_portada: true,
   formato: "mp3_v0",
   color_acento: "#22c55e",
+  tema: "dark",
+  color_caratula: false,
   sonido_fin: true,
   trabajando: false,
   preparando: false,
@@ -143,6 +154,8 @@ let lastUserScrollAt = 0;
 let lastCompletedId = "";
 let playingHistId = "";
 let seekingPlayer = false;
+let coverAccentOverride = null;
+let lastVolume = 0.85;
 let sse = null;
 
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -251,49 +264,193 @@ function relativeLuminance({ r, g, b }) {
   return 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
 }
 
-function applyAccentColor(hex) {
-  const valid = /^#[0-9a-f]{6}$/i.test((hex || "").trim()) ? hex.trim().toLowerCase() : DEFAULT_ACCENT;
-  state.color_acento = valid;
-  const rgb = hexToRgb(valid);
-  const bright = mixWithWhite(rgb, 0.22);
-  const softText = mixWithWhite(rgb, 0.78);
+function rgbToHex({ r, g, b }) {
+  const clamp = (v) => Math.max(0, Math.min(255, Math.round(v)));
+  return `#${[clamp(r), clamp(g), clamp(b)].map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+}
+
+function extractDominantColor(img) {
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = 16;
+    canvas.height = 16;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return null;
+    ctx.drawImage(img, 0, 0, 16, 16);
+    const { data } = ctx.getImageData(0, 0, 16, 16);
+    let rSum = 0;
+    let gSum = 0;
+    let bSum = 0;
+    let weightSum = 0;
+
+    for (let i = 0; i < data.length; i += 4) {
+      const a = data[i + 3];
+      if (a < 180) continue;
+      const r = data[i];
+      const g = data[i + 1];
+      const b = data[i + 2];
+      const max = Math.max(r, g, b);
+      const min = Math.min(r, g, b);
+      const sat = max === 0 ? 0 : (max - min) / max;
+      const bright = max / 255;
+      if (bright < 0.16 || (bright > 0.94 && sat < 0.14)) continue;
+      const weight = 0.15 + sat * sat * 2.5;
+      rSum += r * weight;
+      gSum += g * weight;
+      bSum += b * weight;
+      weightSum += weight;
+    }
+    if (weightSum <= 0) return null;
+    let r = rSum / weightSum;
+    let g = gSum / weightSum;
+    let b = bSum / weightSum;
+
+    // Keep extracted accent legible and vibrant without going neon-washed or muddy.
+    const lum = relativeLuminance({ r, g, b });
+    if (lum < 0.12) {
+      const mixed = hexToRgb(mixRgb({ r, g, b }, { r: 255, g: 255, b: 255 }, 0.32));
+      ({ r, g, b } = mixed);
+    } else if (lum > 0.68) {
+      const mixed = hexToRgb(mixRgb({ r, g, b }, { r: 15, g: 23, b: 42 }, 0.28));
+      ({ r, g, b } = mixed);
+    }
+    return rgbToHex({ r, g, b });
+  } catch {
+    return null;
+  }
+}
+
+function setRangeFill(input) {
+  if (!input) return;
+  const min = Number(input.min || 0);
+  const max = Number(input.max || 100);
+  const val = Number(input.value || 0);
+  const pct = max > min ? Math.max(0, Math.min(100, ((val - min) / (max - min)) * 100)) : 0;
+  input.style.setProperty("--pct", `${pct.toFixed(2)}%`);
+}
+
+function updateVolumeUi() {
+  const muted = els.audioEngine.muted || els.audioEngine.volume <= 0.001;
+  els.volIconOn.toggleAttribute("hidden", muted);
+  els.volIconMute.toggleAttribute("hidden", !muted);
+  els.btnMute.classList.toggle("is-muted", muted);
+  const label = muted ? "Activar sonido" : "Silenciar";
+  els.btnMute.title = label;
+  els.btnMute.setAttribute("aria-label", label);
+  setRangeFill(els.playerVolume);
+}
+
+function syncTabsPill() {
+  const activeBtn = state.activeView === "history" ? els.tabHistory : els.tabQueue;
+  if (!activeBtn || !els.viewTabsPill) return;
+  const left = activeBtn.offsetLeft;
+  const width = activeBtn.offsetWidth;
+  if (width <= 0) return;
+  els.viewTabsPill.style.width = `${width}px`;
+  els.viewTabsPill.style.transform = `translateX(${left}px)`;
+  els.viewTabsPill.classList.add("is-ready");
+}
+
+function updateViewportFade(vp) {
+  if (!vp) return;
+  const overflow = vp.scrollHeight - vp.clientHeight > 6;
+  if (!overflow) {
+    vp.dataset.fade = "none";
+    return;
+  }
+  const hasTop = vp.scrollTop > 4;
+  const hasBottom = vp.scrollTop + vp.clientHeight < vp.scrollHeight - 4;
+  vp.dataset.fade = hasTop && hasBottom ? "both" : hasTop ? "top" : hasBottom ? "bottom" : "none";
+}
+
+function applyAccentColor(hex, { persistPreview = false } = {}) {
+  if (!persistPreview) {
+    const cleanSaved = /^#[0-9a-f]{6}$/i.test((hex || "").trim()) ? hex.trim().toLowerCase() : DEFAULT_ACCENT;
+    state.color_acento = cleanSaved;
+  }
+  const chosenHex = (state.color_caratula && coverAccentOverride && !persistPreview)
+    ? coverAccentOverride
+    : (/^#[0-9a-f]{6}$/i.test((hex || "").trim()) ? hex.trim().toLowerCase() : state.color_acento);
+
+  const isLight = state.tema === "light";
+  document.documentElement.dataset.theme = isLight ? "light" : "dark";
+  els.btnThemeDark.classList.toggle("is-active", !isLight);
+  els.btnThemeDark.setAttribute("aria-pressed", !isLight ? "true" : "false");
+  els.btnThemeLight.classList.toggle("is-active", isLight);
+  els.btnThemeLight.setAttribute("aria-pressed", isLight ? "true" : "false");
+  els.coverAccentToggle.checked = Boolean(state.color_caratula);
+
+  const rgb = hexToRgb(chosenHex);
   const lum = relativeLuminance(rgb);
   const onAccent = lum > 0.34 ? "#04130a" : "#ffffff";
 
-  // Tint dark surfaces and hairline borders smoothly from the chosen hue.
-  const bgBase = mixRgb({ r: 8, g: 10, b: 14 }, rgb, 0.035);
-  const bgPanel = mixRgb({ r: 14, g: 17, b: 24 }, rgb, 0.06);
-  const bgSurface = mixRgb({ r: 20, g: 24, b: 34 }, rgb, 0.085);
-  const bgSurfaceHover = mixRgb({ r: 26, g: 32, b: 44 }, rgb, 0.12);
-  const bgInset = mixRgb({ r: 9, g: 12, b: 18 }, rgb, 0.045);
-  const borderSubtle = mixRgb({ r: 28, g: 34, b: 48 }, rgb, 0.2);
-  const borderStrong = mixRgb({ r: 42, g: 52, b: 72 }, rgb, 0.34);
-
   const root = document.documentElement.style;
-  root.setProperty("--bg-base", bgBase);
-  root.setProperty("--bg-panel", bgPanel);
-  root.setProperty("--bg-surface", bgSurface);
-  root.setProperty("--bg-surface-hover", bgSurfaceHover);
-  root.setProperty("--bg-inset", bgInset);
-  root.setProperty("--border-subtle", borderSubtle);
-  root.setProperty("--border-strong", borderStrong);
+  if (isLight) {
+    const bright = mixRgb(rgb, { r: 10, g: 18, b: 30 }, 0.24);
+    const softText = mixRgb(rgb, { r: 10, g: 18, b: 30 }, 0.38);
+    const bgBase = mixRgb({ r: 243, g: 246, b: 251 }, rgb, 0.045);
+    const bgPanel = mixRgb({ r: 255, g: 255, b: 255 }, rgb, 0.018);
+    const bgSurface = mixRgb({ r: 247, g: 250, b: 253 }, rgb, 0.055);
+    const bgSurfaceHover = mixRgb({ r: 237, g: 243, b: 250 }, rgb, 0.11);
+    const bgInset = mixRgb({ r: 236, g: 241, b: 248 }, rgb, 0.055);
+    const borderSubtle = mixRgb({ r: 218, g: 226, b: 238 }, rgb, 0.16);
+    const borderStrong = mixRgb({ r: 188, g: 200, b: 218 }, rgb, 0.28);
 
-  root.setProperty("--accent", valid);
-  root.setProperty("--accent-bright", bright);
-  root.setProperty("--accent-dim", `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.16)`);
-  root.setProperty("--accent-border", `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.44)`);
-  root.setProperty("--accent-panel-border", `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.30)`);
-  root.setProperty("--accent-sweep", `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.13)`);
-  root.setProperty("--accent-selection", `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.30)`);
-  root.setProperty("--accent-ambient", `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.16)`);
-  root.setProperty("--accent-ambient-2", `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.09)`);
-  root.setProperty("--accent-soft-text", softText);
-  root.setProperty("--on-accent", onAccent);
+    root.setProperty("--bg-base", bgBase);
+    root.setProperty("--bg-panel", bgPanel);
+    root.setProperty("--bg-surface", bgSurface);
+    root.setProperty("--bg-surface-hover", bgSurfaceHover);
+    root.setProperty("--bg-inset", bgInset);
+    root.setProperty("--border-subtle", borderSubtle);
+    root.setProperty("--border-strong", borderStrong);
 
-  els.customColorInput.value = valid;
-  els.customColorHex.textContent = valid.toUpperCase();
+    root.setProperty("--accent", chosenHex);
+    root.setProperty("--accent-bright", bright);
+    root.setProperty("--accent-dim", `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.13)`);
+    root.setProperty("--accent-border", `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.42)`);
+    root.setProperty("--accent-panel-border", `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.26)`);
+    root.setProperty("--accent-sweep", `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.11)`);
+    root.setProperty("--accent-selection", `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.26)`);
+    root.setProperty("--accent-ambient", `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.14)`);
+    root.setProperty("--accent-ambient-2", `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.08)`);
+    root.setProperty("--accent-soft-text", softText);
+    root.setProperty("--on-accent", onAccent);
+  } else {
+    const bright = mixWithWhite(rgb, 0.22);
+    const softText = mixWithWhite(rgb, 0.78);
+    const bgBase = mixRgb({ r: 8, g: 10, b: 14 }, rgb, 0.035);
+    const bgPanel = mixRgb({ r: 14, g: 17, b: 24 }, rgb, 0.06);
+    const bgSurface = mixRgb({ r: 20, g: 24, b: 34 }, rgb, 0.085);
+    const bgSurfaceHover = mixRgb({ r: 26, g: 32, b: 44 }, rgb, 0.12);
+    const bgInset = mixRgb({ r: 9, g: 12, b: 18 }, rgb, 0.045);
+    const borderSubtle = mixRgb({ r: 28, g: 34, b: 48 }, rgb, 0.2);
+    const borderStrong = mixRgb({ r: 42, g: 52, b: 72 }, rgb, 0.34);
+
+    root.setProperty("--bg-base", bgBase);
+    root.setProperty("--bg-panel", bgPanel);
+    root.setProperty("--bg-surface", bgSurface);
+    root.setProperty("--bg-surface-hover", bgSurfaceHover);
+    root.setProperty("--bg-inset", bgInset);
+    root.setProperty("--border-subtle", borderSubtle);
+    root.setProperty("--border-strong", borderStrong);
+
+    root.setProperty("--accent", chosenHex);
+    root.setProperty("--accent-bright", bright);
+    root.setProperty("--accent-dim", `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.16)`);
+    root.setProperty("--accent-border", `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.44)`);
+    root.setProperty("--accent-panel-border", `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.30)`);
+    root.setProperty("--accent-sweep", `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.13)`);
+    root.setProperty("--accent-selection", `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.30)`);
+    root.setProperty("--accent-ambient", `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.16)`);
+    root.setProperty("--accent-ambient-2", `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.09)`);
+    root.setProperty("--accent-soft-text", softText);
+    root.setProperty("--on-accent", onAccent);
+  }
+
+  els.customColorInput.value = state.color_acento;
+  els.customColorHex.textContent = state.color_acento.toUpperCase();
   els.colorPresets.querySelectorAll(".preset-dot").forEach((btn) => {
-    btn.classList.toggle("is-selected", btn.dataset.color.toLowerCase() === valid);
+    btn.classList.toggle("is-selected", btn.dataset.color.toLowerCase() === state.color_acento);
   });
 }
 
@@ -366,6 +523,7 @@ function updatePlayerHighlights() {
     const active = id === playingHistId;
     const rowPlaying = active && isPlaying;
     li.classList.toggle("is-playing", active);
+    li.classList.toggle("is-paused", active && !isPlaying);
     if (li._playBtn) {
       const nextIcon = rowPlaying ? PAUSE_ICON_SVG : PLAY_ICON_SVG;
       if (li._playBtn.dataset.icon !== (rowPlaying ? "pause" : "play")) {
@@ -395,21 +553,40 @@ function playHistoryItem(item) {
   }
   playingHistId = item.id;
   els.miniPlayer.hidden = false;
+  els.appShell.classList.add("has-player");
   els.playerTitle.textContent = item.titulo || item.pedido;
   els.playerTitle.title = els.playerTitle.textContent;
   els.playerSub.textContent = item.album || modeLabel(item.modo).text;
   els.playerCoverWrap.hidden = true;
+  coverAccentOverride = null;
+  if (state.color_caratula) applyAccentColor(state.color_acento);
   els.playerCover.onload = () => {
     els.playerCoverWrap.hidden = false;
+    if (state.color_caratula) {
+      const extracted = extractDominantColor(els.playerCover);
+      if (extracted) {
+        coverAccentOverride = extracted;
+        applyAccentColor(state.color_acento);
+      }
+    }
   };
   els.playerCover.onerror = () => {
     els.playerCoverWrap.hidden = true;
+    if (coverAccentOverride) {
+      coverAccentOverride = null;
+      applyAccentColor(state.color_acento);
+    }
   };
   els.playerCover.src = `/api/cover?id=${encodeURIComponent(item.id)}`;
   els.playerCurrentTime.textContent = "0:00";
   els.playerDuration.textContent = "0:00";
   els.playerSeek.value = "0";
-  els.audioEngine.volume = Number(els.playerVolume.value) || 0.85;
+  setRangeFill(els.playerSeek);
+  if (!els.audioEngine.muted) {
+    const vol = Number(els.playerVolume.value);
+    els.audioEngine.volume = Number.isFinite(vol) ? vol : 0.85;
+  }
+  updateVolumeUi();
   els.audioEngine.src = `/api/audio?id=${encodeURIComponent(item.id)}`;
   els.audioEngine.play().catch(() => {
     showToast("No se pudo reproducir el audio", "error");
@@ -435,6 +612,11 @@ function closeMiniPlayer() {
   els.playerCoverWrap.hidden = true;
   playingHistId = "";
   els.miniPlayer.hidden = true;
+  els.appShell.classList.remove("has-player");
+  if (coverAccentOverride) {
+    coverAccentOverride = null;
+    applyAccentColor(state.color_acento);
+  }
   updatePlayerHighlights();
 }
 
@@ -493,6 +675,10 @@ function switchView(view) {
   els.queueView.hidden = !isQueue;
   els.historyView.hidden = isQueue;
   renderHeaderActions();
+  window.requestAnimationFrame(() => {
+    syncTabsPill();
+    updateViewportFade(isQueue ? els.queueViewport : els.historyViewport);
+  });
 }
 
 function syncTrackAnimTarget(track, immediate = false) {
@@ -788,6 +974,12 @@ function createHistoryNode(item) {
     img.onerror = () => img.remove();
     img.src = `/api/cover?id=${encodeURIComponent(item.id)}`;
     leading.appendChild(img);
+
+    const eqOverlay = document.createElement("span");
+    eqOverlay.className = "cover-eq-overlay";
+    eqOverlay.setAttribute("aria-hidden", "true");
+    eqOverlay.innerHTML = `<span class="row-eq"><span></span><span></span><span></span></span>`;
+    leading.appendChild(eqOverlay);
   }
 
   const main = document.createElement("div");
@@ -908,6 +1100,7 @@ function renderHistory() {
   els.emptySamples.hidden = hasHistory;
   els.btnJumpHistory.hidden = !hasHistory;
   renderHeaderActions();
+  window.requestAnimationFrame(() => updateViewportFade(els.historyViewport));
 }
 
 function renderAllTracks(immediate = false) {
@@ -942,6 +1135,7 @@ function renderAllTracks(immediate = false) {
       patchTrackNode(refs, track, idx, immediate);
     }
   });
+  window.requestAnimationFrame(() => updateViewportFade(els.queueViewport));
 }
 
 function renderHeaderActions() {
@@ -1090,6 +1284,7 @@ function renderChrome(immediate = false) {
   els.tabQueueCount.textContent = String(state.canciones.length);
   els.tabHistoryCount.textContent = String(state.historial.length);
   renderHeaderActions();
+  window.requestAnimationFrame(syncTabsPill);
 
   if (state.preparando && state.canciones.length === 0) {
     els.queueSummary.textContent = "Extrayendo canciones…";
@@ -1126,7 +1321,10 @@ function applySnapshot(snap, immediate = false) {
   if (typeof snap.subcarpeta_album === "boolean") state.subcarpeta_album = snap.subcarpeta_album;
   if (typeof snap.incrustar_portada === "boolean") state.incrustar_portada = snap.incrustar_portada;
   if (snap.formato) state.formato = snap.formato;
+  if (snap.tema === "light" || snap.tema === "dark") state.tema = snap.tema;
+  if (typeof snap.color_caratula === "boolean") state.color_caratula = snap.color_caratula;
   if (snap.color_acento) applyAccentColor(snap.color_acento);
+  else applyAccentColor(state.color_acento);
   if (typeof snap.sonido_fin === "boolean") state.sonido_fin = snap.sonido_fin;
   state.trabajando = Boolean(snap.trabajando);
   state.preparando = Boolean(snap.preparando);
@@ -1365,7 +1563,8 @@ function connectEvents() {
   sse.addEventListener("config", (ev) => {
     const cfg = JSON.parse(ev.data);
     Object.assign(state, cfg);
-    if (cfg.color_acento) applyAccentColor(cfg.color_acento);
+    if (!state.color_caratula) coverAccentOverride = null;
+    applyAccentColor(state.color_acento);
     renderChrome(false);
   });
 
@@ -1561,12 +1760,32 @@ els.btnPlayerReveal.addEventListener("click", async () => {
   if (!res.ok) showToast(res.error || "No se pudo mostrar el archivo", "error");
 });
 
+els.btnMute.addEventListener("click", () => {
+  const currentlyMuted = els.audioEngine.muted || els.audioEngine.volume <= 0.001;
+  if (currentlyMuted) {
+    const restored = lastVolume > 0.02 ? lastVolume : 0.85;
+    els.audioEngine.muted = false;
+    els.audioEngine.volume = restored;
+    els.playerVolume.value = String(restored);
+  } else {
+    lastVolume = els.audioEngine.volume || 0.85;
+    els.audioEngine.muted = true;
+    els.playerVolume.value = "0";
+  }
+  updateVolumeUi();
+});
+
 els.playerVolume.addEventListener("input", () => {
-  els.audioEngine.volume = Number(els.playerVolume.value);
+  const vol = Number(els.playerVolume.value);
+  els.audioEngine.volume = vol;
+  els.audioEngine.muted = vol <= 0.001;
+  if (vol > 0.02) lastVolume = vol;
+  updateVolumeUi();
 });
 
 els.playerSeek.addEventListener("input", () => {
   seekingPlayer = true;
+  setRangeFill(els.playerSeek);
   if (Number.isFinite(els.audioEngine.duration)) {
     const target = (Number(els.playerSeek.value) / 100) * els.audioEngine.duration;
     els.playerCurrentTime.textContent = formatTime(target);
@@ -1577,6 +1796,7 @@ els.playerSeek.addEventListener("change", () => {
   if (Number.isFinite(els.audioEngine.duration)) {
     els.audioEngine.currentTime = (Number(els.playerSeek.value) / 100) * els.audioEngine.duration;
   }
+  setRangeFill(els.playerSeek);
   seekingPlayer = false;
 });
 
@@ -1588,6 +1808,7 @@ els.audioEngine.addEventListener("timeupdate", () => {
   if (seekingPlayer || !Number.isFinite(els.audioEngine.duration) || els.audioEngine.duration <= 0) return;
   els.playerCurrentTime.textContent = formatTime(els.audioEngine.currentTime);
   els.playerSeek.value = String((els.audioEngine.currentTime / els.audioEngine.duration) * 100);
+  setRangeFill(els.playerSeek);
 });
 
 els.audioEngine.addEventListener("play", updatePlayerHighlights);
@@ -1595,7 +1816,7 @@ els.audioEngine.addEventListener("playing", updatePlayerHighlights);
 els.audioEngine.addEventListener("pause", updatePlayerHighlights);
 els.audioEngine.addEventListener("ended", () => stepHistoryPlayer(1));
 
-// Accent color picker popover
+// Accent color, theme & cover-color popover
 els.btnColorPicker.addEventListener("click", (ev) => {
   ev.stopPropagation();
   toggleColorPopover();
@@ -1605,22 +1826,55 @@ els.colorPopover.addEventListener("click", (ev) => {
   ev.stopPropagation();
 });
 
+els.btnThemeDark.addEventListener("click", () => {
+  if (state.tema === "dark") return;
+  state.tema = "dark";
+  applyAccentColor(state.color_acento);
+  persistSettings({ tema: "dark" });
+});
+
+els.btnThemeLight.addEventListener("click", () => {
+  if (state.tema === "light") return;
+  state.tema = "light";
+  applyAccentColor(state.color_acento);
+  persistSettings({ tema: "light" });
+});
+
+els.coverAccentToggle.addEventListener("change", () => {
+  state.color_caratula = els.coverAccentToggle.checked;
+  if (!state.color_caratula) {
+    coverAccentOverride = null;
+  } else if (playingHistId && els.playerCover.complete && els.playerCover.naturalWidth > 0) {
+    coverAccentOverride = extractDominantColor(els.playerCover);
+  }
+  applyAccentColor(state.color_acento);
+  persistSettings({ color_caratula: state.color_caratula });
+});
+
 els.colorPresets.addEventListener("click", (ev) => {
   const btn = ev.target.closest(".preset-dot");
   if (!btn) return;
+  coverAccentOverride = null;
+  applyAccentColor(btn.dataset.color);
   persistSettings({ color_acento: btn.dataset.color });
 });
 
 els.customColorInput.addEventListener("input", () => {
-  applyAccentColor(els.customColorInput.value);
+  applyAccentColor(els.customColorInput.value, { persistPreview: true });
 });
 
 els.customColorInput.addEventListener("change", () => {
+  coverAccentOverride = null;
+  applyAccentColor(els.customColorInput.value);
   persistSettings({ color_acento: els.customColorInput.value });
 });
 
 els.btnResetColor.addEventListener("click", () => {
-  persistSettings({ color_acento: DEFAULT_ACCENT });
+  coverAccentOverride = null;
+  state.tema = "dark";
+  state.color_caratula = false;
+  applyAccentColor(DEFAULT_ACCENT);
+  persistSettings({ color_acento: DEFAULT_ACCENT, tema: "dark", color_caratula: false });
 });
 
 document.addEventListener("click", () => {
@@ -1645,10 +1899,18 @@ document.addEventListener("keydown", (ev) => {
   } else if (ev.key === "ArrowLeft") {
     ev.preventDefault();
     els.audioEngine.currentTime = Math.max(0, (els.audioEngine.currentTime || 0) - 5);
+    if (Number.isFinite(els.audioEngine.duration) && els.audioEngine.duration > 0) {
+      els.playerSeek.value = String((els.audioEngine.currentTime / els.audioEngine.duration) * 100);
+      setRangeFill(els.playerSeek);
+    }
   } else if (ev.key === "ArrowRight") {
     ev.preventDefault();
     const dur = Number.isFinite(els.audioEngine.duration) ? els.audioEngine.duration : Infinity;
     els.audioEngine.currentTime = Math.min(dur, (els.audioEngine.currentTime || 0) + 5);
+    if (Number.isFinite(els.audioEngine.duration) && els.audioEngine.duration > 0) {
+      els.playerSeek.value = String((els.audioEngine.currentTime / els.audioEngine.duration) * 100);
+      setRangeFill(els.playerSeek);
+    }
   }
 });
 
@@ -1790,8 +2052,22 @@ els.dropZone.addEventListener("drop", async (ev) => {
   showToast("Lista agregada al cuadro", "success");
 });
 
+// Scroll edge fades & resize listeners
+els.queueViewport.addEventListener("scroll", () => updateViewportFade(els.queueViewport), { passive: true });
+els.historyViewport.addEventListener("scroll", () => updateViewportFade(els.historyViewport), { passive: true });
+window.addEventListener("resize", () => {
+  syncTabsPill();
+  updateViewportFade(state.activeView === "queue" ? els.queueViewport : els.historyViewport);
+}, { passive: true });
+
 // Init
 updateLineCount();
+setRangeFill(els.playerSeek);
+updateVolumeUi();
+window.requestAnimationFrame(() => {
+  syncTabsPill();
+  updateViewportFade(els.queueViewport);
+});
 connectEvents();
 fetch("/api/state")
   .then((r) => r.json())

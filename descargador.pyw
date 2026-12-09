@@ -871,6 +871,8 @@ class ControladorApp:
         self.incrustar_portada = cfg["incrustar_portada"]
         self.formato = cfg["formato"]
         self.color_acento = cfg["color_acento"]
+        self.tema = cfg["tema"]
+        self.color_caratula = cfg["color_caratula"]
         self.sonido_fin = cfg["sonido_fin"]
         self.ultima_actualizacion_ytdlp = cfg["ultima_actualizacion_ytdlp"]
 
@@ -902,6 +904,8 @@ class ControladorApp:
             "incrustar_portada": True,
             "formato": "mp3_v0",
             "color_acento": "#22c55e",
+            "tema": "dark",
+            "color_caratula": False,
             "sonido_fin": True,
             "ultima_actualizacion_ytdlp": 0,
         }
@@ -920,6 +924,9 @@ class ControladorApp:
         color = str(crudo.get("color_acento") or "#22c55e").strip().lower()
         if not re.fullmatch(r"#[0-9a-f]{6}", color):
             color = "#22c55e"
+        tema = str(crudo.get("tema") or "dark").strip().lower()
+        if tema not in ("dark", "light"):
+            tema = "dark"
         try:
             ultima_act = int(crudo.get("ultima_actualizacion_ytdlp") or 0)
         except (TypeError, ValueError):
@@ -932,6 +939,8 @@ class ControladorApp:
             "incrustar_portada": bool(crudo.get("incrustar_portada", True)),
             "formato": formato,
             "color_acento": color,
+            "tema": tema,
+            "color_caratula": bool(crudo.get("color_caratula", False)),
             "sonido_fin": bool(crudo.get("sonido_fin", True)),
             "ultima_actualizacion_ytdlp": ultima_act,
         }
@@ -951,6 +960,8 @@ class ControladorApp:
             "incrustar_portada": self.incrustar_portada,
             "formato": self.formato,
             "color_acento": self.color_acento,
+            "tema": self.tema,
+            "color_caratula": self.color_caratula,
             "sonido_fin": self.sonido_fin,
             "ultima_actualizacion_ytdlp": self.ultima_actualizacion_ytdlp,
         }
@@ -1004,6 +1015,12 @@ class ControladorApp:
                 c = str(datos["color_acento"] or "").strip().lower()
                 if re.fullmatch(r"#[0-9a-f]{6}", c):
                     self.color_acento = c
+            if "tema" in datos:
+                t = str(datos["tema"] or "").strip().lower()
+                if t in ("dark", "light"):
+                    self.tema = t
+            if "color_caratula" in datos:
+                self.color_caratula = bool(datos["color_caratula"])
             if "sonido_fin" in datos:
                 self.sonido_fin = bool(datos["sonido_fin"])
             cfg = self._config_actual_bloqueado()

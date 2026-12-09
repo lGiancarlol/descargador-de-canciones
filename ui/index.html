@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="dark">
+  <meta name="color-scheme" content="dark light">
   <title>Descargador de canciones</title>
   <link rel="icon" type="image/svg+xml" href="/ui/favicon.svg">
   <link rel="stylesheet" href="/ui/styles.css">
@@ -56,7 +56,25 @@
             <span>Color</span>
           </button>
 
-          <div class="color-popover" id="colorPopover" role="dialog" aria-label="Color de la aplicación" hidden>
+          <div class="color-popover" id="colorPopover" role="dialog" aria-label="Color y apariencia" hidden>
+            <div class="theme-mode-row" role="group" aria-label="Tema de la interfaz">
+              <button type="button" class="theme-mode-btn is-active" id="btnThemeDark" data-theme="dark" aria-pressed="true">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+                </svg>
+                <span>Oscuro</span>
+              </button>
+              <button type="button" class="theme-mode-btn" id="btnThemeLight" data-theme="light" aria-pressed="false">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="5"/>
+                  <line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/>
+                  <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/>
+                  <line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/>
+                  <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
+                </svg>
+                <span>Claro</span>
+              </button>
+            </div>
             <div class="color-popover-head">
               <span class="color-popover-title">Color de acento</span>
               <button type="button" class="color-reset-btn" id="btnResetColor">Restablecer</button>
@@ -75,6 +93,15 @@
               <span class="custom-color-control">
                 <span class="custom-color-hex" id="customColorHex">#22c55e</span>
                 <input type="color" id="customColorInput" class="custom-color-input" value="#22c55e">
+              </span>
+            </label>
+            <label class="cover-accent-row" for="coverAccentToggle" title="Adapta el color de la app a la portada de la canción que suena">
+              <span class="custom-color-label">Color según portada</span>
+              <span class="switch switch-sm">
+                <input type="checkbox" id="coverAccentToggle">
+                <span class="switch-track" aria-hidden="true">
+                  <span class="switch-thumb"></span>
+                </span>
               </span>
             </label>
           </div>
@@ -235,7 +262,8 @@
 
       <section class="panel queue-panel" aria-labelledby="tabQueue">
         <div class="panel-head queue-head">
-          <div class="view-tabs" role="tablist" aria-label="Vista de descargas">
+          <div class="view-tabs" id="viewTabs" role="tablist" aria-label="Vista de descargas">
+            <span class="view-tabs-pill" id="viewTabsPill" aria-hidden="true"></span>
             <button type="button" class="view-tab is-active" id="tabQueue" data-view="queue" role="tab" aria-selected="true" aria-controls="queueView">
               <span>Cola activa</span>
               <span class="tab-badge" id="tabQueueCount">0</span>
@@ -411,10 +439,18 @@
 
       <div class="player-right">
         <div class="player-volume">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
-            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
-          </svg>
+          <button type="button" class="player-icon-btn volume-btn" id="btnMute" title="Silenciar" aria-label="Silenciar">
+            <svg id="volIconOn" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+              <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+              <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+            </svg>
+            <svg id="volIconMute" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+              <line x1="23" y1="9" x2="17" y2="15"/>
+              <line x1="17" y1="9" x2="23" y2="15"/>
+            </svg>
+          </button>
           <input type="range" class="player-range volume-range" id="playerVolume" min="0" max="1" step="0.02" value="0.85" aria-label="Volumen">
         </div>
         <button type="button" class="player-icon-btn" id="btnPlayerReveal" title="Mostrar en el Explorador" aria-label="Mostrar en el Explorador">
