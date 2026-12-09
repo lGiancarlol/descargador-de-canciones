@@ -2,6 +2,8 @@ const $ = (id) => document.getElementById(id);
 
 const els = {
   appShell: $("appShell"),
+  btnAppUpdate: $("btnAppUpdate"),
+  btnAppUpdateLabel: $("btnAppUpdateLabel"),
   btnSoundToggle: $("btnSoundToggle"),
   soundIconOn: $("soundIconOn"),
   soundIconOff: $("soundIconOff"),
@@ -102,6 +104,8 @@ const state = {
   mensaje_preparando: "",
   deteniendo: false,
   actualizando_ytdlp: false,
+  actualizando_app: false,
+  actualizacion_app: { disponible: false, version: "", sha: "", nota: "" },
   ultima_completada: null,
   problema_entorno: "",
   canciones: [],
@@ -910,6 +914,20 @@ function renderSoundButton() {
   els.soundIconOff.hidden = on;
 }
 
+function renderAppUpdateButton() {
+  const info = state.actualizacion_app || {};
+  const show = Boolean(info.disponible) || Boolean(state.actualizando_app);
+  els.btnAppUpdate.hidden = !show;
+  if (!show) return;
+  els.btnAppUpdate.disabled = state.actualizando_app || state.trabajando;
+  if (state.actualizando_app) {
+    els.btnAppUpdateLabel.textContent = "Actualizando…";
+  } else {
+    els.btnAppUpdateLabel.textContent = info.version ? `Actualizar v${info.version}` : "Actualizar";
+  }
+  els.btnAppUpdate.title = info.nota ? `Nueva versión: ${info.nota}` : "Descargar e instalar nueva versión";
+}
+
 function renderOptions() {
   const locked = state.trabajando;
   els.soloAudioToggle.checked = Boolean(state.solo_audio);
@@ -1017,6 +1035,7 @@ function renderChrome(immediate = false) {
   els.btnStop.disabled = !locked || state.deteniendo;
 
   renderSoundButton();
+  renderAppUpdateButton();
   renderOptions();
 
   els.tabQueueCount.textContent = String(state.canciones.length);
@@ -1065,6 +1084,8 @@ function applySnapshot(snap, immediate = false) {
   state.mensaje_preparando = snap.mensaje_preparando || "";
   state.deteniendo = Boolean(snap.deteniendo);
   state.actualizando_ytdlp = Boolean(snap.actualizando_ytdlp);
+  state.actualizando_app = Boolean(snap.actualizando_app);
+  if (snap.actualizacion_app) state.actualizacion_app = snap.actualizacion_app;
   state.ultima_completada = snap.ultima_completada || null;
   state.problema_entorno = snap.problema_entorno || "";
   state.canciones = Array.isArray(snap.canciones) ? snap.canciones : [];
@@ -1325,6 +1346,19 @@ function connectEvents() {
     }
   });
 
+  sse.addEventListener("app_update", (ev) => {
+    const data = JSON.parse(ev.data);
+    if (data.actualizacion_app) state.actualizacion_app = data.actualizacion_app;
+    state.actualizando_app = Boolean(data.actualizando_app);
+    renderAppUpdateButton();
+    if (data.error) {
+      showToast(data.error, "error");
+    } else if (data.reiniciando) {
+      showToast(data.mensaje || "Actualizado. Reiniciando…", "success");
+      window.setTimeout(() => window.close(), 700);
+    }
+  });
+
   sse.addEventListener("fin", (ev) => {
     const data = JSON.parse(ev.data);
     state.trabajando = false;
@@ -1441,6 +1475,18 @@ els.optAlbumFolder.addEventListener("click", () => {
 
 els.optExpandPlaylists.addEventListener("click", () => {
   persistSettings({ expandir_playlists: !state.expandir_playlists });
+});
+
+// App self-update button
+els.btnAppUpdate.addEventListener("click", async () => {
+  const res = await apiPost("/api/app-update");
+  if (!res.ok) {
+    showToast(res.error || "No se pudo iniciar la actualización", "error");
+  } else {
+    state.actualizando_app = true;
+    renderAppUpdateButton();
+    showToast("Descargando nueva versión…", "info");
+  }
 });
 
 // Sound toggle & Accent color picker popover

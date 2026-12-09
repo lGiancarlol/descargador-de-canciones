@@ -5,4 +5,5 @@ __pycache__/
 historial.json
 descargados.json
 config.json
+.app_commit
 .impeccable/

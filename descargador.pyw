@@ -17,6 +17,7 @@ import urllib.parse
 import urllib.request
 import webbrowser
 import unicodedata
+import zipfile
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -26,6 +27,10 @@ UI_DIR = BASE_DIR / "ui"
 HISTORIAL_PATH = BASE_DIR / "historial.json"
 INDICE_IDS_PATH = BASE_DIR / "descargados.json"
 CONFIG_PATH = BASE_DIR / "config.json"
+VERSION_PATH = BASE_DIR / "VERSION"
+COMMIT_PATH = BASE_DIR / ".app_commit"
+GITHUB_REPO = "lGiancarlol/descargador-de-canciones"
+GITHUB_BRANCH = "main"
 MAX_HISTORIAL = 200
 FORMATOS_VALIDOS = {"mp3_v0", "mp3_320", "m4a"}
 EXTENSIONES_AUDIO = (".mp3", ".m4a")
@@ -874,6 +879,8 @@ class ControladorApp:
         self.mensaje_preparando = ""
         self.deteniendo = False
         self.actualizando_ytdlp = False
+        self.actualizando_app = False
+        self.actualizacion_app = {"disponible": False, "version": "", "sha": "", "nota": ""}
         self.ultima_completada = None
         self.canciones = []
         self._indice = {}
@@ -884,6 +891,7 @@ class ControladorApp:
         self.problema_entorno = comprobar()
         self.descargador = Descargador(self._recibir_evento)
         self._programar_actualizacion_silenciosa()
+        self._programar_revision_update_app()
 
     def _cargar_config(self):
         defecto = {
@@ -1097,6 +1105,8 @@ class ControladorApp:
             "mensaje_preparando": self.mensaje_preparando,
             "deteniendo": self.deteniendo,
             "actualizando_ytdlp": self.actualizando_ytdlp,
+            "actualizando_app": self.actualizando_app,
+            "actualizacion_app": dict(self.actualizacion_app),
             "ultima_completada": dict(self.ultima_completada) if self.ultima_completada else None,
             "problema_entorno": self.problema_entorno,
             "canciones": [dict(c) for c in self.canciones],
@@ -1700,6 +1710,222 @@ class ControladorApp:
         threading.Thread(target=_correr, daemon=True).start()
         return True, {"actualizando": True}
 
+    def _leer_version_local(self):
+        try:
+            return VERSION_PATH.read_text(encoding="utf-8").strip() if VERSION_PATH.is_file() else ""
+        except OSError:
+            return ""
+
+    def _leer_commit_local(self):
+        if COMMIT_PATH.is_file():
+            try:
+                val = COMMIT_PATH.read_text(encoding="utf-8").strip()
+                if val:
+                    return val
+            except OSError:
+                pass
+        if (BASE_DIR / ".git").exists():
+            try:
+                proc = subprocess.run(
+                    ["git", "rev-parse", "HEAD"],
+                    cwd=str(BASE_DIR), capture_output=True, text=True,
+                    creationflags=SIN_VENTANA, timeout=5,
+                )
+                if proc.returncode == 0 and proc.stdout.strip():
+                    return proc.stdout.strip()
+            except Exception:
+                pass
+        return ""
+
+    def _guardar_commit_local(self, sha):
+        if not sha:
+            return
+        try:
+            COMMIT_PATH.write_text(sha.strip() + "\n", encoding="utf-8")
+        except OSError:
+            pass
+
+    def _programar_revision_update_app(self):
+        def _revisar():
+            time.sleep(2)
+            info = consultar_update_github(
+                self._leer_version_local(),
+                self._leer_commit_local(),
+            )
+            if not info:
+                return
+            # Si venia de ZIP sin .app_commit y la version coincide, registra el SHA actual como base.
+            if not info["disponible"] and info.get("sha") and not self._leer_commit_local():
+                self._guardar_commit_local(info["sha"])
+                return
+            if info["disponible"]:
+                with self._lock:
+                    self.actualizacion_app = info
+                self.bus.publicar("app_update", {"actualizacion_app": info, "actualizando_app": False})
+
+        threading.Thread(target=_revisar, daemon=True).start()
+
+    def aplicar_actualizacion_app(self):
+        with self._lock:
+            if self.trabajando:
+                return False, "Espera a que terminen las descargas activas."
+            if self.actualizando_app:
+                return False, "Ya se está descargando la actualización."
+            if not self.actualizacion_app.get("disponible"):
+                return False, "Ya tienes la última versión."
+            self.actualizando_app = True
+            sha_objetivo = self.actualizacion_app.get("sha") or ""
+            info_actual = dict(self.actualizacion_app)
+
+        self.bus.publicar("app_update", {"actualizacion_app": info_actual, "actualizando_app": True})
+
+        def _instalar():
+            ok, msg = descargar_y_aplicar_update(BASE_DIR, sha_objetivo)
+            if not ok:
+                with self._lock:
+                    self.actualizando_app = False
+                self.bus.publicar("app_update", {
+                    "actualizacion_app": info_actual,
+                    "actualizando_app": False,
+                    "error": msg,
+                })
+                return
+
+            if sha_objetivo:
+                self._guardar_commit_local(sha_objetivo)
+            self.bus.publicar("app_update", {
+                "actualizacion_app": {"disponible": False, "version": "", "sha": "", "nota": ""},
+                "actualizando_app": False,
+                "reiniciando": True,
+                "mensaje": "Actualizado. Reiniciando aplicación…",
+            })
+            time.sleep(0.9)
+            relanzar_app(BASE_DIR)
+            if self.al_cerrar:
+                self.al_cerrar()
+
+        threading.Thread(target=_instalar, daemon=True).start()
+        return True, {"actualizando_app": True}
+
+
+def _tupla_version(v):
+    nums = [int(x) for x in re.findall(r"\d+", v or "")]
+    return tuple(nums) if nums else (0,)
+
+
+def consultar_update_github(version_local, commit_local):
+    """Consulta el ultimo commit y VERSION de GitHub sin requerir Git ni credenciales."""
+    headers = {
+        "User-Agent": "DescargadorDeCanciones-Updater",
+        "Accept": "application/vnd.github+json",
+    }
+    try:
+        req = urllib.request.Request(
+            f"https://api.github.com/repos/{GITHUB_REPO}/commits/{GITHUB_BRANCH}",
+            headers=headers,
+        )
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            data = json.loads(resp.read().decode("utf-8", "replace"))
+    except Exception:
+        return None
+
+    remote_sha = str(data.get("sha") or "").strip()
+    if not remote_sha:
+        return None
+    nota = str((data.get("commit") or {}).get("message") or "").splitlines()[0][:90]
+
+    remote_version = ""
+    try:
+        req_v = urllib.request.Request(
+            f"https://raw.githubusercontent.com/{GITHUB_REPO}/{GITHUB_BRANCH}/VERSION",
+            headers={"User-Agent": "DescargadorDeCanciones-Updater"},
+        )
+        with urllib.request.urlopen(req_v, timeout=6) as resp_v:
+            remote_version = resp_v.read().decode("utf-8", "replace").strip()
+    except Exception:
+        pass
+
+    version_mayor = bool(
+        remote_version and version_local and _tupla_version(remote_version) > _tupla_version(version_local)
+    )
+    commit_distinto = bool(commit_local and remote_sha.lower() != commit_local.lower())
+    disponible = version_mayor or commit_distinto
+    return {
+        "disponible": disponible,
+        "version": remote_version if version_mayor else "",
+        "sha": remote_sha,
+        "nota": nota,
+    }
+
+
+def descargar_y_aplicar_update(destino_base, sha_objetivo=""):
+    """Descarga el ZIP de main y actualiza solo archivos de la app, preservando datos del usuario."""
+    zip_url = f"https://github.com/{GITHUB_REPO}/archive/refs/heads/{GITHUB_BRANCH}.zip"
+    temporal = Path(tempfile.mkdtemp(prefix="canciones-upd-"))
+    archivos_raiz = {"descargador.pyw", "Instalar.bat", "Abrir descargador.bat", "requirements.txt", "VERSION", "README.md", ".gitignore"}
+    try:
+        req = urllib.request.Request(zip_url, headers={"User-Agent": "DescargadorDeCanciones-Updater"})
+        zip_path = temporal / "update.zip"
+        with urllib.request.urlopen(req, timeout=45) as resp:
+            zip_path.write_bytes(resp.read())
+
+        extraido = temporal / "src"
+        with zipfile.ZipFile(zip_path, "r") as zf:
+            zf.extractall(extraido)
+
+        carpetas = [p for p in extraido.iterdir() if p.is_dir()]
+        if not carpetas:
+            return False, "El paquete de actualización está vacío."
+        origen = carpetas[0]
+        if not (origen / "descargador.pyw").is_file() or not (origen / "ui" / "index.html").is_file():
+            return False, "Paquete de actualización incompleto."
+
+        req_antes = (destino_base / "requirements.txt").read_text(encoding="utf-8") if (destino_base / "requirements.txt").is_file() else ""
+
+        for nombre in archivos_raiz:
+            src_f = origen / nombre
+            if src_f.is_file():
+                shutil.copy2(src_f, destino_base / nombre)
+
+        ui_src = origen / "ui"
+        ui_dst = destino_base / "ui"
+        if ui_src.is_dir():
+            shutil.copytree(ui_src, ui_dst, dirs_exist_ok=True)
+
+        req_despues = (destino_base / "requirements.txt").read_text(encoding="utf-8") if (destino_base / "requirements.txt").is_file() else ""
+        if req_despues != req_antes and PYTHON.exists():
+            subprocess.run(
+                [str(PYTHON), "-m", "pip", "install", "--disable-pip-version-check", "-q", "-U", "-r", str(destino_base / "requirements.txt")],
+                capture_output=True, creationflags=SIN_VENTANA, timeout=180,
+            )
+
+        # Si existe repo git local, sincroniza la referencia si es posible sin romper trabajo local.
+        if (destino_base / ".git").exists():
+            subprocess.run(
+                ["git", "fetch", "origin", GITHUB_BRANCH],
+                cwd=str(destino_base), capture_output=True, creationflags=SIN_VENTANA, timeout=15,
+            )
+        return True, ""
+    except Exception as error:
+        return False, f"No se pudo descargar la actualización: {error}"
+    finally:
+        shutil.rmtree(temporal, ignore_errors=True)
+
+
+def relanzar_app(destino_base):
+    """Inicia una nueva instancia limpia tras aplicar una actualización."""
+    pythonw = Path(sys.executable).with_name("pythonw.exe")
+    ejecutable = pythonw if pythonw.is_file() else PYTHON
+    script = destino_base / "descargador.pyw"
+    try:
+        subprocess.Popen(
+            [str(ejecutable), str(script)],
+            cwd=str(destino_base),
+            creationflags=SIN_VENTANA | getattr(subprocess, "DETACHED_PROCESS", 0),
+        )
+    except OSError:
+        pass
+
 
 def _mostrar_en_explorador(ruta_abs):
     """Abre el Explorador de Windows con el archivo exacto seleccionado."""
@@ -1963,6 +2189,12 @@ def crear_handler(controlador):
                 )
             elif ruta == "/api/update-ytdlp":
                 ok, res = controlador.actualizar_ytdlp()
+                self._enviar_json(
+                    {"ok": True, **res} if ok else {"ok": False, "error": res},
+                    HTTPStatus.OK if ok else HTTPStatus.BAD_REQUEST,
+                )
+            elif ruta == "/api/app-update":
+                ok, res = controlador.aplicar_actualizacion_app()
                 self._enviar_json(
                     {"ok": True, **res} if ok else {"ok": False, "error": res},
                     HTTPStatus.OK if ok else HTTPStatus.BAD_REQUEST,
