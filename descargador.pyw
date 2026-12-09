@@ -811,6 +811,7 @@ class ControladorApp:
         self.incrustar_portada = cfg["incrustar_portada"]
         self.formato = cfg["formato"]
         self.color_acento = cfg["color_acento"]
+        self.ultima_actualizacion_ytdlp = cfg["ultima_actualizacion_ytdlp"]
 
         self.trabajando = False
         self.preparando = False
@@ -826,6 +827,7 @@ class ControladorApp:
         self._contador_id = 0
         self.problema_entorno = comprobar()
         self.descargador = Descargador(self._recibir_evento)
+        self._programar_actualizacion_silenciosa()
 
     def _cargar_config(self):
         defecto = {
@@ -836,6 +838,7 @@ class ControladorApp:
             "incrustar_portada": True,
             "formato": "mp3_v0",
             "color_acento": "#22c55e",
+            "ultima_actualizacion_ytdlp": 0,
         }
         if not CONFIG_PATH.is_file():
             return defecto
@@ -852,6 +855,10 @@ class ControladorApp:
         color = str(crudo.get("color_acento") or "#22c55e").strip().lower()
         if not re.fullmatch(r"#[0-9a-f]{6}", color):
             color = "#22c55e"
+        try:
+            ultima_act = int(crudo.get("ultima_actualizacion_ytdlp") or 0)
+        except (TypeError, ValueError):
+            ultima_act = 0
         return {
             "carpeta": carpeta,
             "solo_audio": bool(crudo.get("solo_audio", True)),
@@ -860,6 +867,7 @@ class ControladorApp:
             "incrustar_portada": bool(crudo.get("incrustar_portada", True)),
             "formato": formato,
             "color_acento": color,
+            "ultima_actualizacion_ytdlp": ultima_act,
         }
 
     def _guardar_config(self, cfg):
@@ -877,7 +885,39 @@ class ControladorApp:
             "incrustar_portada": self.incrustar_portada,
             "formato": self.formato,
             "color_acento": self.color_acento,
+            "ultima_actualizacion_ytdlp": self.ultima_actualizacion_ytdlp,
         }
+
+    def _programar_actualizacion_silenciosa(self):
+        """Actualiza yt-dlp en segundo plano sin mostrar avisos, como maximo una vez cada 24 h."""
+        if self.problema_entorno or not PYTHON.exists():
+            return
+        if time.time() - self.ultima_actualizacion_ytdlp < 86400:
+            return
+
+        def _correr():
+            time.sleep(4)
+            with self._lock:
+                if self.trabajando or self.actualizando_ytdlp:
+                    return
+                self.actualizando_ytdlp = True
+            try:
+                proc = subprocess.run(
+                    [str(PYTHON), "-m", "pip", "install", "--disable-pip-version-check", "-q", "-U", "yt-dlp[default]"],
+                    capture_output=True, creationflags=SIN_VENTANA, timeout=120,
+                )
+                if proc.returncode == 0:
+                    with self._lock:
+                        self.ultima_actualizacion_ytdlp = int(time.time())
+                        cfg = self._config_actual_bloqueado()
+                    self._guardar_config(cfg)
+            except Exception:
+                pass
+            finally:
+                with self._lock:
+                    self.actualizando_ytdlp = False
+
+        threading.Thread(target=_correr, daemon=True).start()
 
     def actualizar_config(self, datos):
         with self._lock:
@@ -1258,8 +1298,6 @@ class ControladorApp:
             self.problema_entorno = problema
             if problema:
                 return False, problema
-            if self.actualizando_ytdlp:
-                return False, "Espera a que termine la actualización de yt-dlp."
             en_curso = self.trabajando
         lista = leer_lista(texto or "")
         if not lista:

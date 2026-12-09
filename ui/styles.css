@@ -424,23 +424,6 @@ button:disabled {
   border-radius: 6px;
 }
 
-.update-btn {
-  border: 1px solid var(--border-subtle);
-  background: var(--bg-panel);
-  padding: 6px 10px;
-  border-radius: var(--radius-pill);
-  font-size: 12px;
-}
-
-.update-btn.is-updating .update-icon {
-  animation: spinIcon 900ms linear infinite;
-}
-
-@keyframes spinIcon {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
-
 /* Live studio transport pill + equalizer */
 .transport-status {
   display: flex;
@@ -2269,7 +2252,6 @@ button:disabled {
   .app-shell[data-state="working"] .batch-bar::after,
   .scan-bar-fill,
   .live-last.is-bump,
-  .update-btn.is-updating .update-icon,
   .track-row.just-finished .track-leading {
     animation: none !important;
   }

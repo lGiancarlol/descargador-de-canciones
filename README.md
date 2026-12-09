@@ -12,7 +12,7 @@ Aplicación de escritorio para Windows con interfaz oscura moderna para descarga
 - **Detección automática de duplicados:** revisa los archivos existentes en tu carpeta destino (y subcarpetas de álbum) por ID de YouTube y nombre para omitir canciones que ya descargaste.
 - **Historial persistente y limpieza automática:** cada tema completado pasa automáticamente a la pestaña **Historial** (`historial.json`), dejando limpia la vista principal. Incluye buscador, filtros, botón de reproducción directa (`Play`), selección exacta del archivo en el Explorador de Windows y limpieza de archivos movidos.
 - **Formatos, portada y organización:** elige entre `MP3 V0`, `MP3 320k` o `M4A rápido`, incrusta metadatos y carátula del álbum (`--embed-thumbnail`) y organiza álbumes/playlists automáticamente en su propia subcarpeta.
-- **Personalización y mantenimiento:** selector de color de acento libre en tiempo real con contraste automático, configuración guardada entre sesiones (`config.json`), arrastrar y soltar listas `.txt`, atajo `Ctrl + Enter` y botón integrado para actualizar `yt-dlp`.
+- **Personalización y mantenimiento automático:** selector de color de acento libre en tiempo real con contraste automático, configuración guardada entre sesiones (`config.json`), arrastrar y soltar listas `.txt`, atajo `Ctrl + Enter` y actualización silenciosa en segundo plano de `yt-dlp`.
 - **Cero dependencias extra de interfaz:** usa Edge en modo ventana de escritorio (`--app`) respaldado por Python estándar + `yt-dlp`.
 
 ## Instalación (Windows)
@@ -40,7 +40,7 @@ Aplicación de escritorio para Windows con interfaz oscura moderna para descarga
 
 ## Si YouTube deja de descargar
 
-YouTube cambia con frecuencia. Pulsa el botón **Actualizar yt-dlp** en la esquina superior derecha de la app (o vuelve a ejecutar **`Instalar.bat`**).
+La aplicación actualiza `yt-dlp` automáticamente en segundo plano cada 24 horas. Si necesitas forzar la actualización enseguida, vuelve a ejecutar **`Instalar.bat`**.
 
 ## Estructura del proyecto
 

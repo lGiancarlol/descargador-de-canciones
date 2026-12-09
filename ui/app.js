@@ -8,8 +8,6 @@ const els = {
   btnResetColor: $("btnResetColor"),
   customColorInput: $("customColorInput"),
   customColorHex: $("customColorHex"),
-  btnUpdateYtdlp: $("btnUpdateYtdlp"),
-  btnUpdateLabel: $("btnUpdateLabel"),
   transportLabel: $("transportLabel"),
   transportPct: $("transportPct"),
   globalRailFill: $("globalRailFill"),
@@ -879,13 +877,9 @@ function renderChrome(immediate = false) {
   els.btnPaste.disabled = false;
   els.btnClearInput.disabled = false;
   els.btnChooseFolder.disabled = locked;
-  els.btnDownload.disabled = state.deteniendo || state.actualizando_ytdlp;
+  els.btnDownload.disabled = state.deteniendo;
   els.btnDownloadLabel.textContent = locked ? "Agregar a la cola" : "Descargar";
   els.btnStop.disabled = !locked || state.deteniendo;
-
-  els.btnUpdateYtdlp.disabled = locked || state.actualizando_ytdlp;
-  els.btnUpdateYtdlp.classList.toggle("is-updating", state.actualizando_ytdlp);
-  els.btnUpdateLabel.textContent = state.actualizando_ytdlp ? "Actualizando…" : "Actualizar yt-dlp";
 
   renderOptions();
 
@@ -1344,16 +1338,6 @@ document.addEventListener("keydown", (ev) => {
   if (ev.key === "Escape" && !els.colorPopover.hidden) {
     toggleColorPopover(false);
     els.btnColorPicker.focus();
-  }
-});
-
-// Update yt-dlp button
-els.btnUpdateYtdlp.addEventListener("click", async () => {
-  const res = await apiPost("/api/update-ytdlp");
-  if (!res.ok) {
-    showToast(res.error || "No se pudo actualizar yt-dlp", "error");
-  } else {
-    showToast("Actualizando yt-dlp en segundo plano…", "info");
   }
 });
 
