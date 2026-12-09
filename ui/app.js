@@ -353,13 +353,29 @@ function notifyBatchComplete(okCount) {
   }
 }
 
+const PLAY_ICON_SVG = `<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>`;
+const PAUSE_ICON_SVG = `<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>`;
+
 function updatePlayerHighlights() {
-  const isPlaying = Boolean(playingHistId) && !els.audioEngine.paused;
-  els.playerIconPlay.hidden = isPlaying;
-  els.playerIconPause.hidden = !isPlaying;
+  const isPlaying = Boolean(playingHistId) && !els.audioEngine.paused && !els.audioEngine.ended;
+  els.playerIconPlay.toggleAttribute("hidden", isPlaying);
+  els.playerIconPause.toggleAttribute("hidden", !isPlaying);
+  els.btnPlayPause.title = isPlaying ? "Pausar" : "Reproducir";
+  els.btnPlayPause.setAttribute("aria-label", isPlaying ? "Pausar" : "Reproducir");
   for (const [id, li] of historyNodes.entries()) {
     const active = id === playingHistId;
+    const rowPlaying = active && isPlaying;
     li.classList.toggle("is-playing", active);
+    if (li._playBtn) {
+      const nextIcon = rowPlaying ? PAUSE_ICON_SVG : PLAY_ICON_SVG;
+      if (li._playBtn.dataset.icon !== (rowPlaying ? "pause" : "play")) {
+        li._playBtn.dataset.icon = rowPlaying ? "pause" : "play";
+        li._playBtn.innerHTML = nextIcon;
+        const label = rowPlaying ? "Pausar" : "Escuchar en el reproductor integrado";
+        li._playBtn.title = label;
+        li._playBtn.setAttribute("aria-label", label);
+      }
+    }
   }
 }
 
@@ -817,8 +833,10 @@ function createHistoryNode(item) {
     playBtn.className = "row-action-btn";
     playBtn.title = "Escuchar en el reproductor integrado";
     playBtn.setAttribute("aria-label", "Escuchar en el reproductor integrado");
-    playBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>`;
+    playBtn.dataset.icon = "play";
+    playBtn.innerHTML = PLAY_ICON_SVG;
     playBtn.onclick = () => playHistoryItem(item);
+    li._playBtn = playBtn;
 
     const folderBtn = document.createElement("button");
     folderBtn.type = "button";
@@ -941,8 +959,8 @@ function renderSoundButton() {
   els.btnSoundToggle.classList.toggle("is-on", on);
   els.btnSoundToggle.setAttribute("aria-pressed", on ? "true" : "false");
   els.btnSoundToggle.title = on ? "Sonido y aviso al terminar (activado)" : "Sonido y aviso al terminar (silenciado)";
-  els.soundIconOn.hidden = !on;
-  els.soundIconOff.hidden = on;
+  els.soundIconOn.toggleAttribute("hidden", !on);
+  els.soundIconOff.toggleAttribute("hidden", on);
 }
 
 function renderAppUpdateButton() {
@@ -1573,6 +1591,7 @@ els.audioEngine.addEventListener("timeupdate", () => {
 });
 
 els.audioEngine.addEventListener("play", updatePlayerHighlights);
+els.audioEngine.addEventListener("playing", updatePlayerHighlights);
 els.audioEngine.addEventListener("pause", updatePlayerHighlights);
 els.audioEngine.addEventListener("ended", () => stepHistoryPlayer(1));
 
