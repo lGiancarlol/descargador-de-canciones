@@ -1,3 +1,7 @@
 .venv/
 __pycache__/
 *.mp3
+*.m4a
+historial.json
+config.json
+.impeccable/

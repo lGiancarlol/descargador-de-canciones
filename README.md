@@ -1,39 +1,54 @@
 # Descargador de canciones
 
-Una ventanita para Windows que descarga canciones en **MP3**. Escribes el artista y el nombre
-de la canción (o pegas un enlace de YouTube), una por línea, y pulsas **Descargar**.
+Aplicación de escritorio para Windows con interfaz oscura moderna para descargar canciones, álbumes y playlists en **MP3** o **M4A** desde **YouTube Music**, **YouTube** y **Spotify**.
 
-- Busca primero la versión de **solo audio** (YouTube Music), no el videoclip.
-- Evita remixes, versiones en vivo, covers, etc., a menos que tú los pidas.
-- Descarga 3 canciones a la vez y te dice cuáles salieron bien y cuáles revisar.
-- Por defecto guarda en `Música\Canciones` (puedes cambiar la carpeta).
+![Vista previa de Descargador de canciones](docs/preview.png)
 
-## Cómo instalarlo
+## Características
 
-1. Arriba en esta página pulsa el botón verde **Code → Download ZIP**.
-2. Descomprime el ZIP en una carpeta que no vayas a mover (por ejemplo `Documentos`).
-3. Entra en la carpeta y haz doble clic en **`Instalar.bat`**.
-   Instala solo lo que te falte: Python, FFmpeg, Node.js y yt-dlp.
-   Si Windows muestra un aviso de seguridad, pulsa *Más información → Ejecutar de todas formas*.
-4. Si al final dice que reinicies, reinicia el PC.
+- **YouTube Music primero (solo audio):** prioriza pistas oficiales de audio y evita remixes, covers, versiones en vivo o karaoke salvo que los escribas explícitamente.
+- **Soporte para Spotify y playlists/álbumes:** pega enlaces públicos de canciones, álbumes o playlists de Spotify (`open.spotify.com/...`, `spotify.link/...`) o playlists/álbumes de YouTube y los expande canción por canción.
+- **Cola dinámica en paralelo (3 a la vez):** agrega más canciones o playlists mientras descarga sin esperar a que termine el lote actual, y cancela temas individuales en espera con un clic.
+- **Detección automática de duplicados:** revisa los archivos existentes en tu carpeta destino (y subcarpetas de álbum) por ID de YouTube y nombre para omitir canciones que ya descargaste.
+- **Historial persistente y limpieza automática:** cada tema completado pasa automáticamente a la pestaña **Historial** (`historial.json`), dejando limpia la vista principal. Incluye buscador, filtros, botón de reproducción directa (`Play`), selección exacta del archivo en el Explorador de Windows y limpieza de archivos movidos.
+- **Formatos, portada y organización:** elige entre `MP3 V0`, `MP3 320k` o `M4A rápido`, incrusta metadatos y carátula del álbum (`--embed-thumbnail`) y organiza álbumes/playlists automáticamente en su propia subcarpeta.
+- **Personalización y mantenimiento:** selector de color de acento libre en tiempo real con contraste automático, configuración guardada entre sesiones (`config.json`), arrastrar y soltar listas `.txt`, atajo `Ctrl + Enter` y botón integrado para actualizar `yt-dlp`.
+- **Cero dependencias extra de interfaz:** usa Edge en modo ventana de escritorio (`--app`) respaldado por Python estándar + `yt-dlp`.
 
-Listo: tendrás un acceso directo **Descargador de canciones** en el escritorio.
+## Instalación (Windows)
 
-## Cómo usarlo
+1. Descarga el repositorio (**Code → Download ZIP**) o clónalo con Git en una carpeta fija (por ejemplo `Documentos`).
+2. Haz doble clic en **`Instalar.bat`**.
+   - Instala automáticamente solo lo que falte: **Python 3.12**, entorno `.venv` con **yt-dlp**, **FFmpeg** y **Node.js**.
+   - Crea el acceso directo **Descargador de canciones** en el Escritorio.
+   - Si Windows muestra SmartScreen, pulsa *Más información → Ejecutar de todas formas*.
+3. Si el instalador indica que instaló programas nuevos (FFmpeg o Node.js), reinicia el PC antes de usarlo.
 
-1. Abre **Descargador de canciones**.
-2. Escribe una canción por línea, por ejemplo:
-   ```
+## Uso
+
+1. Abre el acceso directo **Descargador de canciones** (o ejecuta **`Abrir descargador.bat`**).
+2. Escribe una canción por línea, pega enlaces o arrastra un archivo `.txt`:
+   ```text
    Avicii - Wake Me Up
    Alejandro Sanz Amiga mía
    https://www.youtube.com/watch?v=...
+   https://www.youtube.com/playlist?list=...
+   https://open.spotify.com/album/...
    ```
-3. Pulsa **Descargar**. Las que fallen se quedan en el cuadro para reintentarlas con un clic.
+3. Ajusta tus opciones si quieres (`Solo audio`, formato `MP3 V0 / 320k / M4A`, `Portada`, `Subcarpeta álbum`, `Playlists` o el color en el botón **Color**).
+4. Pulsa **Descargar** (o `Ctrl + Enter`). Puedes seguir pegando y pulsando **Agregar a la cola** mientras descarga.
 
-## Si deja de funcionar
+## Si YouTube deja de descargar
 
-YouTube cambia a menudo. Vuelve a ejecutar **`Instalar.bat`**: actualiza yt-dlp a la última versión.
+YouTube cambia con frecuencia. Pulsa el botón **Actualizar yt-dlp** en la esquina superior derecha de la app (o vuelve a ejecutar **`Instalar.bat`**).
 
----
+## Estructura del proyecto
 
-Hecho con [yt-dlp](https://github.com/yt-dlp/yt-dlp). Úsalo solo con música que tengas derecho a descargar.
+- `descargador.pyw`: servidor local HTTP/SSE, motor `yt-dlp`, extractor público de Spotify, cola concurrente y lanzador de ventana Edge `--app`.
+- `ui/`: interfaz web local (`index.html`, `styles.css`, `app.js`, `favicon.svg` y fuentes locales `Sora`, `Manrope` y `JetBrains Mono`).
+- `Instalar.bat` / `Abrir descargador.bat`: instalador y lanzador para Windows.
+- `requirements.txt`: dependencia única `yt-dlp[default]`.
+
+## Créditos y licencia de uso
+
+Basado originalmente en [Yeison788/descargador-de-canciones](https://github.com/Yeison788/descargador-de-canciones) y construido con [yt-dlp](https://github.com/yt-dlp/yt-dlp) y [FFmpeg](https://ffmpeg.org/). Úsalo únicamente con música que tengas derecho a descargar.

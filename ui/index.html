@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Descargador de canciones</title>
+  <link rel="icon" type="image/svg+xml" href="/ui/favicon.svg">
+  <link rel="stylesheet" href="/ui/styles.css">
+</head>
+<body>
+  <div class="app-shell" id="appShell" data-state="idle">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="26" height="26" viewBox="0 0 32 32" fill="none">
+            <rect x="5" y="14" width="3.5" height="11" rx="1.75" fill="currentColor" opacity="0.55"/>
+            <rect x="11.5" y="9" width="3.5" height="16" rx="1.75" fill="currentColor"/>
+            <rect x="18" y="6" width="3.5" height="19" rx="1.75" fill="var(--accent-bright)"/>
+            <rect x="24.5" y="12" width="3.5" height="13" rx="1.75" fill="currentColor" opacity="0.8"/>
+          </svg>
+        </div>
+        <div class="brand-copy">
+          <h1 class="brand-title">Descargador de canciones</h1>
+          <p class="brand-sub">YouTube Music y Spotify · carátula y metadatos · 3 en paralelo</p>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <div class="theme-picker-wrap">
+          <button type="button" class="ghost-btn theme-btn" id="btnColorPicker" aria-haspopup="true" aria-expanded="false" aria-controls="colorPopover" title="Elegir color de la app">
+            <span class="color-swatch-dot" id="currentSwatchDot" aria-hidden="true"></span>
+            <span>Color</span>
+          </button>
+
+          <div class="color-popover" id="colorPopover" role="dialog" aria-label="Color de la aplicación" hidden>
+            <div class="color-popover-head">
+              <span class="color-popover-title">Color de acento</span>
+              <button type="button" class="color-reset-btn" id="btnResetColor">Restablecer</button>
+            </div>
+            <div class="color-presets" id="colorPresets">
+              <button type="button" class="preset-dot" data-color="#22c55e" style="--swatch:#22c55e" title="Esmeralda" aria-label="Esmeralda"></button>
+              <button type="button" class="preset-dot" data-color="#06b6d4" style="--swatch:#06b6d4" title="Cian" aria-label="Cian"></button>
+              <button type="button" class="preset-dot" data-color="#3b82f6" style="--swatch:#3b82f6" title="Azul" aria-label="Azul"></button>
+              <button type="button" class="preset-dot" data-color="#8b5cf6" style="--swatch:#8b5cf6" title="Violeta" aria-label="Violeta"></button>
+              <button type="button" class="preset-dot" data-color="#ec4899" style="--swatch:#ec4899" title="Rosa" aria-label="Rosa"></button>
+              <button type="button" class="preset-dot" data-color="#f59e0b" style="--swatch:#f59e0b" title="Ámbar" aria-label="Ámbar"></button>
+              <button type="button" class="preset-dot" data-color="#ef4444" style="--swatch:#ef4444" title="Carmesí" aria-label="Carmesí"></button>
+            </div>
+            <label class="custom-color-row" for="customColorInput">
+              <span class="custom-color-label">Personalizado</span>
+              <span class="custom-color-control">
+                <span class="custom-color-hex" id="customColorHex">#22c55e</span>
+                <input type="color" id="customColorInput" class="custom-color-input" value="#22c55e">
+              </span>
+            </label>
+          </div>
+        </div>
+
+        <button type="button" class="ghost-btn update-btn" id="btnUpdateYtdlp" title="Actualizar yt-dlp a la última versión">
+          <svg class="icon update-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="23 4 23 10 17 10"/>
+            <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
+          </svg>
+          <span id="btnUpdateLabel">Actualizar yt-dlp</span>
+        </button>
+
+        <div class="transport-status" role="status" aria-live="polite">
+          <div class="eq-bars" id="headerEq" aria-hidden="true">
+            <span></span>
+            <span></span>
+            <span></span>
+            <span></span>
+            <span></span>
+          </div>
+          <span class="transport-label" id="transportLabel">Listo para descargar</span>
+          <span class="transport-pct" id="transportPct" hidden>0%</span>
+        </div>
+      </div>
+    </header>
+
+    <div class="global-rail" aria-hidden="true">
+      <div class="global-rail-fill" id="globalRailFill"></div>
+    </div>
+
+    <div class="env-alert" id="envAlert" role="alert" hidden>
+      <svg class="icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+        <line x1="12" y1="9" x2="12" y2="13"/>
+        <line x1="12" y1="17" x2="12.01" y2="17"/>
+      </svg>
+      <span id="envAlertText"></span>
+    </div>
+
+    <main class="workspace">
+      <section class="panel composer-panel" aria-labelledby="composerHeading">
+        <div class="panel-head">
+          <div class="panel-title-wrap">
+            <h2 class="panel-title" id="composerHeading">Lista de canciones</h2>
+            <span class="count-pill" id="lineCountPill">0 temas</span>
+          </div>
+          <div class="composer-tools">
+            <button type="button" class="ghost-btn" id="btnPaste" title="Pegar desde el portapapeles">
+              <svg class="icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="9" y="9" width="13" height="13" rx="2"/>
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+              </svg>
+              <span>Pegar</span>
+            </button>
+            <button type="button" class="ghost-btn" id="btnClearInput" title="Vaciar cuadro de texto">
+              <svg class="icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 6h18"/>
+                <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+                <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>
+              </svg>
+              <span>Limpiar</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="editor-shell" id="dropZone">
+          <label for="songsInput" class="sr-only">Escribe una canción o enlace por línea</label>
+          <textarea
+            id="songsInput"
+            class="songs-input"
+            spellcheck="false"
+            placeholder="Una canción por línea o enlaces (YouTube / Spotify):&#10;&#10;Avicii - Wake Me Up&#10;Alejandro Sanz Amiga mía&#10;https://open.spotify.com/track/...&#10;https://www.youtube.com/watch?v=..."
+          ></textarea>
+          <div class="drop-overlay" id="dropOverlay" aria-hidden="true">
+            <svg class="icon" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="17 8 12 3 7 8"/>
+              <line x1="12" y1="3" x2="12" y2="15"/>
+            </svg>
+            <span>Suelta un archivo .txt o enlaces aquí</span>
+          </div>
+        </div>
+
+        <p class="composer-hint">
+          Evita remixes y covers salvo que los pidas. Atajo: <kbd>Ctrl</kbd> + <kbd>Enter</kbd>
+        </p>
+
+        <div class="destination-box">
+          <div class="destination-meta">
+            <span class="field-label">Carpeta de destino</span>
+            <span class="folder-path" id="folderPath" title="">Cargando…</span>
+          </div>
+          <div class="destination-actions">
+            <button type="button" class="secondary-btn" id="btnChooseFolder">
+              <svg class="icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+              </svg>
+              <span>Cambiar</span>
+            </button>
+            <button type="button" class="icon-btn" id="btnOpenFolder" title="Abrir carpeta en el Explorador" aria-label="Abrir carpeta en el Explorador">
+              <svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
+                <polyline points="15 3 21 3 21 9"/>
+                <line x1="10" y1="14" x2="21" y2="3"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="options-box" id="optionsBox">
+          <div class="options-top">
+            <label class="inline-switch" for="soloAudioToggle">
+              <span class="switch">
+                <input type="checkbox" id="soloAudioToggle" checked>
+                <span class="switch-track" aria-hidden="true">
+                  <span class="switch-thumb"></span>
+                </span>
+              </span>
+              <span class="inline-switch-label">Preferir solo audio</span>
+            </label>
+
+            <div class="format-wrap">
+              <label for="formatSelect" class="sr-only">Formato de audio</label>
+              <select id="formatSelect" class="format-select" title="Formato y calidad de audio">
+                <option value="mp3_v0">MP3 V0</option>
+                <option value="mp3_320">MP3 320k</option>
+                <option value="m4a">M4A rápido</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="option-chips" role="group" aria-label="Opciones de descarga">
+            <button type="button" class="opt-chip is-on" id="optCover" aria-pressed="true" title="Incrustar carátula del álbum dentro del archivo de audio">
+              <span class="opt-dot" aria-hidden="true"></span>
+              <span>Portada</span>
+            </button>
+            <button type="button" class="opt-chip is-on" id="optAlbumFolder" aria-pressed="true" title="Guardar álbumes y playlists dentro de su propia subcarpeta">
+              <span class="opt-dot" aria-hidden="true"></span>
+              <span>Subcarpeta álbum</span>
+            </button>
+            <button type="button" class="opt-chip is-on" id="optExpandPlaylists" aria-pressed="true" title="Expandir enlaces con &amp;list=PL/OLAK como playlist completa">
+              <span class="opt-dot" aria-hidden="true"></span>
+              <span>Playlists</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="cta-row">
+          <button type="button" class="primary-btn" id="btnDownload">
+            <svg class="icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="7 10 12 15 17 10"/>
+              <line x1="12" y1="15" x2="12" y2="3"/>
+            </svg>
+            <span id="btnDownloadLabel">Descargar</span>
+          </button>
+          <button type="button" class="danger-btn" id="btnStop" disabled>
+            <svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="6" y="6" width="12" height="12" rx="2"/>
+            </svg>
+            <span>Detener</span>
+          </button>
+        </div>
+      </section>
+
+      <section class="panel queue-panel" aria-labelledby="tabQueue">
+        <div class="panel-head queue-head">
+          <div class="view-tabs" role="tablist" aria-label="Vista de descargas">
+            <button type="button" class="view-tab is-active" id="tabQueue" data-view="queue" role="tab" aria-selected="true" aria-controls="queueView">
+              <span>Cola activa</span>
+              <span class="tab-badge" id="tabQueueCount">0</span>
+            </button>
+            <button type="button" class="view-tab" id="tabHistory" data-view="history" role="tab" aria-selected="false" aria-controls="historyView">
+              <span>Historial</span>
+              <span class="tab-badge" id="tabHistoryCount">0</span>
+            </button>
+          </div>
+          <div class="queue-head-right">
+            <span class="summary-inline" id="queueSummary">Sin descargas activas</span>
+            <button type="button" class="ghost-btn" id="btnClearQueue" hidden>
+              <span>Limpiar</span>
+            </button>
+            <button type="button" class="ghost-btn" id="btnPruneHistory" title="Quitar del historial archivos movidos o borrados" hidden>
+              <span>Limpiar movidos</span>
+            </button>
+            <button type="button" class="ghost-btn" id="btnClearHistory" hidden>
+              <span>Vaciar</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="view-pane" id="queueView" role="tabpanel" aria-labelledby="tabQueue">
+          <div class="playlist-banner" id="playlistBanner" hidden>
+            <div class="playlist-banner-top">
+              <div class="eq-bars is-live" aria-hidden="true">
+                <span></span><span></span><span></span><span></span><span></span>
+              </div>
+              <span id="playlistBannerText">Leyendo canciones del álbum o playlist…</span>
+            </div>
+            <div class="scan-bar" aria-hidden="true">
+              <div class="scan-bar-fill"></div>
+            </div>
+          </div>
+
+          <div class="batch-strip" id="batchStrip" hidden>
+            <div class="batch-strip-top">
+              <div class="batch-stats" id="batchStats"></div>
+              <span class="batch-pct" id="batchPct">0%</span>
+            </div>
+            <div class="batch-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="batchProgressRole">
+              <div class="batch-bar-fill" id="batchBarFill"></div>
+            </div>
+            <div class="live-feed" id="liveFeed" hidden>
+              <div class="live-now" id="liveNowWrap" hidden>
+                <span class="live-dot" aria-hidden="true"></span>
+                <span class="live-feed-label">Descargando:</span>
+                <span class="live-feed-text" id="liveNowText"></span>
+              </div>
+              <button type="button" class="live-last" id="liveLastWrap" title="Ver en Historial" hidden>
+                <svg class="icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                <span class="live-feed-text" id="liveLastText"></span>
+              </button>
+            </div>
+          </div>
+
+          <div class="queue-viewport" id="queueViewport">
+            <div class="empty-queue" id="emptyQueue">
+              <div class="empty-visual" aria-hidden="true">
+                <div class="empty-eq">
+                  <span></span><span></span><span></span><span></span><span></span>
+                </div>
+              </div>
+              <h3 class="empty-title">Tu cola aparecerá aquí</h3>
+              <p class="empty-desc">
+                Agrega canciones en la lista y pulsa <strong>Descargar</strong>. Al terminar, cada canción pasa automáticamente al <strong>Historial</strong>.
+              </p>
+              <div class="empty-samples" id="emptySamples">
+                <button type="button" class="sample-pill" data-sample="Avicii - Wake Me Up">Avicii - Wake Me Up</button>
+                <button type="button" class="sample-pill" data-sample="Daft Punk - Instant Crush">Daft Punk - Instant Crush</button>
+                <button type="button" class="sample-pill" data-sample="Soda Stereo - Persiana Americana">Soda Stereo - Persiana Americana</button>
+              </div>
+              <button type="button" class="sample-pill" id="btnJumpHistory" hidden>Ver últimas descargas en Historial</button>
+            </div>
+
+            <ul class="track-list" id="trackList" aria-live="polite" hidden></ul>
+          </div>
+        </div>
+
+        <div class="view-pane" id="historyView" role="tabpanel" aria-labelledby="tabHistory" hidden>
+          <div class="history-toolbar" id="historyToolbar" hidden>
+            <div class="search-box">
+              <svg class="icon search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="8"/>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+              </svg>
+              <label for="historySearch" class="sr-only">Buscar en historial</label>
+              <input type="search" id="historySearch" class="search-input" placeholder="Buscar canción o álbum…" autocomplete="off">
+            </div>
+
+            <div class="filter-bar" id="historyFilterBar" role="tablist" aria-label="Filtrar historial">
+              <button type="button" class="filter-chip is-active" data-hfilter="all" role="tab" aria-selected="true">
+                Todas <span class="chip-count" id="hCountAll">0</span>
+              </button>
+              <button type="button" class="filter-chip" data-hfilter="listo" role="tab" aria-selected="false">
+                Listas <span class="chip-count" id="hCountListo">0</span>
+              </button>
+              <button type="button" class="filter-chip" data-hfilter="revisar" role="tab" aria-selected="false">
+                Revisar <span class="chip-count" id="hCountRevisar">0</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="queue-viewport" id="historyViewport">
+            <div class="empty-queue" id="emptyHistory">
+              <div class="empty-visual" aria-hidden="true">
+                <svg class="icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="10"/>
+                  <polyline points="12 6 12 12 16 14"/>
+                </svg>
+              </div>
+              <h3 class="empty-title">Historial vacío</h3>
+              <p class="empty-desc">
+                Aquí quedarán tus canciones descargadas para reproducirlas o abrirlas en el Explorador mientras la pantalla principal se mantiene limpia.
+              </p>
+            </div>
+
+            <ul class="track-list" id="historyList" hidden></ul>
+
+            <div class="filter-empty" id="historyFilterEmpty" hidden>
+              <p>No hay canciones que coincidan con el filtro.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div class="toast-stack" id="toastStack" aria-live="polite" aria-atomic="true"></div>
+
+  <script type="module" src="/ui/app.js"></script>
+</body>
+</html>
