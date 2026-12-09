@@ -8,11 +8,11 @@ Aplicación de escritorio para Windows con interfaz oscura moderna para descarga
 
 - **YouTube Music primero (solo audio):** prioriza pistas oficiales de audio y evita remixes, covers, versiones en vivo o karaoke salvo que los escribas explícitamente.
 - **Soporte para Spotify y playlists/álbumes:** pega enlaces públicos de canciones, álbumes o playlists de Spotify (`open.spotify.com/...`, `spotify.link/...`) o playlists/álbumes de YouTube y los expande canción por canción.
-- **Cola dinámica en paralelo (3 a la vez):** agrega más canciones o playlists mientras descarga sin esperar a que termine el lote actual, y cancela temas individuales en espera con un clic.
-- **Detección automática de duplicados:** revisa los archivos existentes en tu carpeta destino (y subcarpetas de álbum) por ID de YouTube y nombre para omitir canciones que ya descargaste.
-- **Historial persistente y limpieza automática:** cada tema completado pasa automáticamente a la pestaña **Historial** (`historial.json`), dejando limpia la vista principal. Incluye buscador, filtros, botón de reproducción directa (`Play`), selección exacta del archivo en el Explorador de Windows y limpieza de archivos movidos.
+- **Cola dinámica en paralelo (3 a la vez):** agrega más canciones o playlists mientras descarga sin esperar a que termine el lote actual, cancela temas puntuales en espera y reintenta todos los fallidos con un clic.
+- **Nombres limpios y detección automática de duplicados:** guarda archivos con nombres limpios (`Artista - Canción.mp3`) sin `[id]` en el nombre, mientras lleva un índice local (`descargados.json`) y escanea carpeta y subcarpetas para omitir canciones que ya tienes.
+- **Historial persistente y mini-reproductor integrado:** cada tema completado pasa automáticamente a la pestaña **Historial** (`historial.json`), dejando limpia la vista principal. Incluye buscador, filtros, reproductor integrado con línea de tiempo y volumen, selección exacta del archivo en el Explorador de Windows y limpieza de archivos movidos.
 - **Formatos, portada y organización:** elige entre `MP3 V0`, `MP3 320k` o `M4A rápido`, incrusta metadatos y carátula del álbum (`--embed-thumbnail`) y organiza álbumes/playlists automáticamente en su propia subcarpeta.
-- **Personalización y mantenimiento automático:** selector de color de acento libre en tiempo real con contraste automático, configuración guardada entre sesiones (`config.json`), arrastrar y soltar listas `.txt`, atajo `Ctrl + Enter` y actualización silenciosa en segundo plano de `yt-dlp`.
+- **Personalización, avisos y mantenimiento automático:** selector de color de acento libre en tiempo real con contraste automático, aviso sonoro suave + notificación de Windows al terminar, icono nativo `.ico`, configuración guardada (`config.json`), arrastrar y soltar listas `.txt`, atajo `Ctrl + Enter` y actualización silenciosa en segundo plano de `yt-dlp`.
 - **Cero dependencias extra de interfaz:** usa Edge en modo ventana de escritorio (`--app`) respaldado por Python estándar + `yt-dlp`.
 
 ## Instalación (Windows)

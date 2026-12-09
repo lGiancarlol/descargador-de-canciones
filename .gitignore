@@ -3,5 +3,6 @@ __pycache__/
 *.mp3
 *.m4a
 historial.json
+descargados.json
 config.json
 .impeccable/

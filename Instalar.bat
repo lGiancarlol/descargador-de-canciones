@@ -150,7 +150,7 @@ if not defined NODE_OK (
 )
 
 rem ---------- Acceso directo en el escritorio ----------
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$dir=(Get-Location).Path; $s=(New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Desktop')+'\Descargador de canciones.lnk'); $s.TargetPath=(Join-Path $dir 'Abrir descargador.bat'); $s.WorkingDirectory=$dir; $s.WindowStyle=7; $s.Save()" >nul 2>nul
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$dir=(Get-Location).Path; $s=(New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Desktop')+'\Descargador de canciones.lnk'); $s.TargetPath=(Join-Path $dir 'Abrir descargador.bat'); $s.WorkingDirectory=$dir; $ico=(Join-Path $dir 'ui\app.ico'); if (Test-Path $ico) { $s.IconLocation=$ico+',0' }; $s.WindowStyle=7; $s.Save()" >nul 2>nul
 
 echo.
 echo  === Todo listo ===

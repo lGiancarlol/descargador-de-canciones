@@ -24,10 +24,15 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent
 UI_DIR = BASE_DIR / "ui"
 HISTORIAL_PATH = BASE_DIR / "historial.json"
+INDICE_IDS_PATH = BASE_DIR / "descargados.json"
 CONFIG_PATH = BASE_DIR / "config.json"
 MAX_HISTORIAL = 200
 FORMATOS_VALIDOS = {"mp3_v0", "mp3_320", "m4a"}
 EXTENSIONES_AUDIO = (".mp3", ".m4a")
+_INDICE_IDS_LOCK = threading.Lock()
+
+mimetypes.add_type("audio/mpeg", ".mp3")
+mimetypes.add_type("audio/mp4", ".m4a")
 
 # yt-dlp se instala en la misma Python que abre esta ventana (la .venv que crea Instalar.bat).
 # Se usa python.exe (no pythonw.exe) para poder leer lo que va imprimiendo.
@@ -243,10 +248,53 @@ def palabras(texto):
     return re.findall(r"\w+", "".join(c for c in sin_acentos if not unicodedata.combining(c)))
 
 
+def cargar_indice_ids():
+    """Carga el mapa {video_id: ruta} de canciones ya descargadas cuyos archivos aun existen."""
+    with _INDICE_IDS_LOCK:
+        if not INDICE_IDS_PATH.is_file():
+            return {}
+        try:
+            crudo = json.loads(INDICE_IDS_PATH.read_text(encoding="utf-8"))
+            if not isinstance(crudo, dict):
+                return {}
+        except (OSError, json.JSONDecodeError):
+            return {}
+        return {
+            str(k): str(v)
+            for k, v in crudo.items()
+            if isinstance(k, str) and isinstance(v, str) and v
+        }
+
+
+def registrar_id_descargado(video_id, archivo):
+    """Guarda el par video_id -> ruta para detectar duplicados sin ensuciar el nombre del MP3."""
+    if not video_id or not archivo:
+        return
+    with _INDICE_IDS_LOCK:
+        mapa = {}
+        if INDICE_IDS_PATH.is_file():
+            try:
+                crudo = json.loads(INDICE_IDS_PATH.read_text(encoding="utf-8"))
+                if isinstance(crudo, dict):
+                    mapa = crudo
+            except (OSError, json.JSONDecodeError):
+                mapa = {}
+        mapa[str(video_id)] = str(os.path.abspath(archivo))
+        try:
+            INDICE_IDS_PATH.write_text(json.dumps(mapa, ensure_ascii=False, indent=2), encoding="utf-8")
+        except OSError:
+            pass
+
+
 def indexar_descargados(carpeta):
-    """Indexa MP3/M4A existentes en carpeta y subcarpetas de álbum por ID [id] y nombre."""
+    """Indexa MP3/M4A existentes en descargados.json, carpeta y subcarpetas por ID y nombre."""
     por_id = {}
     por_nombre = {}
+
+    for vid, ruta in cargar_indice_ids().items():
+        if Path(ruta).is_file():
+            por_id[vid] = ruta
+
     base = Path(carpeta)
     if not base.is_dir():
         return por_id, por_nombre
@@ -380,12 +428,13 @@ def flags_formato(formato):
 
 def construir_comando(linea, carpeta, temporal, cancion=None, respaldo=None, formato="mp3_v0", incrustar_portada=True):
     if cancion:
-        # Las canciones de YouTube Music no llevan el artista en el título.
-        nombre = ["-o", "%(artists.0,artist,channel)s - %(title)s [%(id)s].%(ext)s"]
+        # Las canciones de YouTube Music no llevan el artista en el título; nombre limpio sin [id].
+        nombre = ["-o", "%(artists.0,artist,channel)s - %(title)s.%(ext)s"]
         titulo = "%(artists.0,artist,channel)s - %(title)s"
         objetivo = f"https://www.youtube.com/watch?v={cancion}"
     else:
-        nombre, titulo = [], "%(title)s"
+        nombre = ["-o", "%(title)s.%(ext)s"]
+        titulo = "%(title)s"
         objetivo = f"https://www.youtube.com/watch?v={respaldo}" if respaldo else a_objetivo(linea)
     portada = ["--embed-thumbnail", "--convert-thumbnails", "jpg"] if incrustar_portada else []
     return [
@@ -397,6 +446,7 @@ def construir_comando(linea, carpeta, temporal, cancion=None, respaldo=None, for
         "--no-simulate", "--newline", "--progress", "--progress-delta", "0.15",
         "--progress-template", "download:PROG|%(progress._percent_str)s|%(progress._speed_str)s",
         "--print", f"before_dl:TITULO|{titulo}",
+        "--print", "after_move:VID|%(id)s",
         "--print", "after_move:LISTO|%(filepath)s",
         "--", objetivo,
     ]
@@ -700,7 +750,7 @@ class Descargador:
 
         Path(carpeta_destino).mkdir(parents=True, exist_ok=True)
         temporal = tempfile.mkdtemp(prefix="canciones-")
-        listas, error, cancion, respaldo, archivo = 0, "", None, None, ""
+        listas, error, cancion, respaldo, archivo, vid_final = 0, "", None, None, "", ""
         por_nombre = a_objetivo(linea).startswith("ytsearch1:")
         buscar = solo_audio and por_nombre
         modo = "url" if not por_nombre else ("audio" if buscar else "youtube")
@@ -755,9 +805,14 @@ class Descargador:
                             progreso = 18.0 + (pct * 0.72) if pct is not None else 25.0
                             etiqueta = f"Descargando {avance_txt}"
                             self.al_evento("estado", fila, "descargando", etiqueta, round(progreso, 1), velocidad)
+                    elif salida.startswith("VID|"):
+                        vid_final = salida[4:].strip()
                     elif salida.startswith("LISTO|"):
                         listas += 1
                         archivo = salida[6:].strip()
+                        vid_guardar = vid_final or cancion or respaldo or vid_directo
+                        if vid_guardar and archivo:
+                            registrar_id_descargado(vid_guardar, archivo)
                     elif salida.startswith("ERROR:"):
                         error = salida
                 codigo = proceso.wait()
@@ -811,6 +866,7 @@ class ControladorApp:
         self.incrustar_portada = cfg["incrustar_portada"]
         self.formato = cfg["formato"]
         self.color_acento = cfg["color_acento"]
+        self.sonido_fin = cfg["sonido_fin"]
         self.ultima_actualizacion_ytdlp = cfg["ultima_actualizacion_ytdlp"]
 
         self.trabajando = False
@@ -838,6 +894,7 @@ class ControladorApp:
             "incrustar_portada": True,
             "formato": "mp3_v0",
             "color_acento": "#22c55e",
+            "sonido_fin": True,
             "ultima_actualizacion_ytdlp": 0,
         }
         if not CONFIG_PATH.is_file():
@@ -867,6 +924,7 @@ class ControladorApp:
             "incrustar_portada": bool(crudo.get("incrustar_portada", True)),
             "formato": formato,
             "color_acento": color,
+            "sonido_fin": bool(crudo.get("sonido_fin", True)),
             "ultima_actualizacion_ytdlp": ultima_act,
         }
 
@@ -885,6 +943,7 @@ class ControladorApp:
             "incrustar_portada": self.incrustar_portada,
             "formato": self.formato,
             "color_acento": self.color_acento,
+            "sonido_fin": self.sonido_fin,
             "ultima_actualizacion_ytdlp": self.ultima_actualizacion_ytdlp,
         }
 
@@ -937,6 +996,8 @@ class ControladorApp:
                 c = str(datos["color_acento"] or "").strip().lower()
                 if re.fullmatch(r"#[0-9a-f]{6}", c):
                     self.color_acento = c
+            if "sonido_fin" in datos:
+                self.sonido_fin = bool(datos["sonido_fin"])
             cfg = self._config_actual_bloqueado()
         self._guardar_config(cfg)
         self.bus.publicar("config", cfg)
@@ -1435,6 +1496,48 @@ class ControladorApp:
         )])
         return True, {"track": copia, "resumen": resumen}
 
+    def reintentar_fallidos(self):
+        problema = comprobar()
+        with self._lock:
+            self.problema_entorno = problema
+            if problema:
+                return False, problema
+            if self.trabajando:
+                return False, "Espera a que terminen las descargas actuales."
+            fallidos = [c for c in self.canciones if c["resultado"] in ("error", "cancelado")]
+            if not fallidos:
+                return False, "No hay canciones fallidas para reintentar."
+            cfg = self._config_actual_bloqueado()
+            tareas = []
+            for item in fallidos:
+                item["estado"] = "En espera"
+                item["fase"] = "en_espera"
+                item["progreso"] = 0.0
+                item["velocidad"] = ""
+                item["resultado"] = None
+                item["archivo"] = ""
+                destino = item.get("destino") or cfg["carpeta"]
+                tareas.append((
+                    item["id"], item["pedido"], destino, cfg["carpeta"],
+                    cfg["solo_audio"], cfg["formato"], cfg["incrustar_portada"],
+                ))
+            self.trabajando = True
+            self.deteniendo = False
+            snap = self._snapshot_bloqueado()
+        self.bus.publicar("snapshot", snap)
+        self.descargador.agregar(tareas)
+        return True, {"state": snap, "reintentadas": len(tareas)}
+
+    def buscar_audio_historial(self, hist_id):
+        with self._lock:
+            for h in self.historial:
+                if h.get("id") == hist_id:
+                    ruta = h.get("archivo") or ""
+                    break
+            else:
+                return None, "Canción no encontrada en el historial."
+        return self._validar_archivo_conocido(ruta)
+
     def detener(self):
         with self._lock:
             if not self.trabajando:
@@ -1714,6 +1817,59 @@ def crear_handler(controlador):
             finally:
                 controlador.bus.desuscribir(cola)
 
+        def _servir_audio(self, hist_id):
+            ruta_abs, err = controlador.buscar_audio_historial(hist_id)
+            if err or not ruta_abs:
+                self.send_error(HTTPStatus.NOT_FOUND)
+                return
+            path = Path(ruta_abs)
+            tamano = path.stat().st_size
+            tipo, _ = mimetypes.guess_type(str(path))
+            tipo = tipo or "audio/mpeg"
+
+            inicio, fin = 0, tamano - 1
+            rango = self.headers.get("Range")
+            es_parcial = False
+            if rango and rango.startswith("bytes="):
+                m = re.match(r"bytes=(\d*)-(\d*)", rango.strip())
+                if m:
+                    s_txt, e_txt = m.group(1), m.group(2)
+                    if s_txt:
+                        inicio = int(s_txt)
+                    if e_txt:
+                        fin = min(tamano - 1, int(e_txt))
+                    elif not s_txt and e_txt:
+                        inicio = max(0, tamano - int(e_txt))
+                    if inicio >= tamano or inicio > fin:
+                        self.send_response(HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
+                        self.send_header("Content-Range", f"bytes */{tamano}")
+                        self.end_headers()
+                        return
+                    es_parcial = True
+
+            largo = fin - inicio + 1
+            self.send_response(HTTPStatus.PARTIAL_CONTENT if es_parcial else HTTPStatus.OK)
+            self.send_header("Content-Type", tipo)
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(largo))
+            if es_parcial:
+                self.send_header("Content-Range", f"bytes {inicio}-{fin}/{tamano}")
+            self.end_headers()
+
+            try:
+                with path.open("rb") as f:
+                    f.seek(inicio)
+                    restante = largo
+                    while restante > 0:
+                        bloque = f.read(min(65536, restante))
+                        if not bloque:
+                            break
+                        self.wfile.write(bloque)
+                        restante -= len(bloque)
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+                pass
+
         def do_GET(self):
             parsed = urllib.parse.urlsplit(self.path)
             ruta = parsed.path
@@ -1726,6 +1882,9 @@ def crear_handler(controlador):
                 self._enviar_json(controlador.snapshot())
             elif ruta == "/api/events":
                 self._servir_sse()
+            elif ruta == "/api/audio":
+                qs = urllib.parse.parse_qs(parsed.query)
+                self._servir_audio((qs.get("id") or [""])[0])
             else:
                 self.send_error(HTTPStatus.NOT_FOUND)
 
@@ -1753,6 +1912,12 @@ def crear_handler(controlador):
                 )
             elif ruta == "/api/retry-one":
                 ok, res = controlador.reintentar_una(datos.get("id", ""))
+                self._enviar_json(
+                    {"ok": True, **res} if ok else {"ok": False, "error": res},
+                    HTTPStatus.OK if ok else HTTPStatus.BAD_REQUEST,
+                )
+            elif ruta == "/api/retry-failed":
+                ok, res = controlador.reintentar_fallidos()
                 self._enviar_json(
                     {"ok": True, **res} if ok else {"ok": False, "error": res},
                     HTTPStatus.OK if ok else HTTPStatus.BAD_REQUEST,

@@ -2,6 +2,9 @@ const $ = (id) => document.getElementById(id);
 
 const els = {
   appShell: $("appShell"),
+  btnSoundToggle: $("btnSoundToggle"),
+  soundIconOn: $("soundIconOn"),
+  soundIconOff: $("soundIconOff"),
   btnColorPicker: $("btnColorPicker"),
   colorPopover: $("colorPopover"),
   colorPresets: $("colorPresets"),
@@ -35,6 +38,7 @@ const els = {
   tabQueueCount: $("tabQueueCount"),
   tabHistoryCount: $("tabHistoryCount"),
   queueSummary: $("queueSummary"),
+  btnRetryFailed: $("btnRetryFailed"),
   btnClearQueue: $("btnClearQueue"),
   btnPruneHistory: $("btnPruneHistory"),
   btnClearHistory: $("btnClearHistory"),
@@ -66,6 +70,21 @@ const els = {
   emptyHistory: $("emptyHistory"),
   historyList: $("historyList"),
   historyFilterEmpty: $("historyFilterEmpty"),
+  miniPlayer: $("miniPlayer"),
+  audioEngine: $("audioEngine"),
+  btnPrevTrack: $("btnPrevTrack"),
+  btnPlayPause: $("btnPlayPause"),
+  playerIconPlay: $("playerIconPlay"),
+  playerIconPause: $("playerIconPause"),
+  btnNextTrack: $("btnNextTrack"),
+  playerTitle: $("playerTitle"),
+  playerSub: $("playerSub"),
+  playerCurrentTime: $("playerCurrentTime"),
+  playerSeek: $("playerSeek"),
+  playerDuration: $("playerDuration"),
+  playerVolume: $("playerVolume"),
+  btnPlayerReveal: $("btnPlayerReveal"),
+  btnPlayerClose: $("btnPlayerClose"),
   toastStack: $("toastStack"),
 };
 
@@ -77,6 +96,7 @@ const state = {
   incrustar_portada: true,
   formato: "mp3_v0",
   color_acento: "#22c55e",
+  sonido_fin: true,
   trabajando: false,
   preparando: false,
   mensaje_preparando: "",
@@ -116,6 +136,8 @@ let rafId = 0;
 let lastFrameTime = 0;
 let lastUserScrollAt = 0;
 let lastCompletedId = "";
+let playingHistId = "";
+let seekingPlayer = false;
 let sse = null;
 
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -268,6 +290,111 @@ function applyAccentColor(hex) {
   els.colorPresets.querySelectorAll(".preset-dot").forEach((btn) => {
     btn.classList.toggle("is-selected", btn.dataset.color.toLowerCase() === valid);
   });
+}
+
+function formatTime(secs) {
+  if (!Number.isFinite(secs) || secs < 0) return "0:00";
+  const total = Math.floor(secs);
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return `${m}:${String(s).padStart(2, "0")}`;
+}
+
+function playFinishChime() {
+  if (!state.sonido_fin) return;
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+    const notes = [523.25, 783.99];
+    notes.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(freq, now + i * 0.11);
+      gain.gain.setValueAtTime(0.0001, now + i * 0.11);
+      gain.gain.exponentialRampToValueAtTime(0.07, now + i * 0.11 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.11 + 0.24);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + i * 0.11);
+      osc.stop(now + i * 0.11 + 0.26);
+    });
+    window.setTimeout(() => ctx.close().catch(() => {}), 700);
+  } catch {
+    // Ignore audio context restrictions
+  }
+}
+
+function notifyBatchComplete(okCount) {
+  if (!state.sonido_fin || okCount <= 0) return;
+  playFinishChime();
+  if (document.hidden && "Notification" in window && Notification.permission === "granted") {
+    const body = okCount === 1 ? "1 canción descargada y guardada en Historial." : `${okCount} canciones descargadas y guardadas en Historial.`;
+    try {
+      new Notification("Descargador de canciones", { body });
+    } catch {
+      // Ignore notification failure
+    }
+  }
+}
+
+function updatePlayerHighlights() {
+  const isPlaying = Boolean(playingHistId) && !els.audioEngine.paused;
+  els.playerIconPlay.hidden = isPlaying;
+  els.playerIconPause.hidden = !isPlaying;
+  for (const [id, li] of historyNodes.entries()) {
+    const active = id === playingHistId;
+    li.classList.toggle("is-playing", active);
+  }
+}
+
+function playHistoryItem(item) {
+  if (!item || !item.id || item.existe === false) {
+    showToast("El archivo ya no está en disco", "error");
+    return;
+  }
+  if (playingHistId === item.id && els.audioEngine.src) {
+    if (els.audioEngine.paused) {
+      els.audioEngine.play().catch(() => {});
+    } else {
+      els.audioEngine.pause();
+    }
+    updatePlayerHighlights();
+    return;
+  }
+  playingHistId = item.id;
+  els.miniPlayer.hidden = false;
+  els.playerTitle.textContent = item.titulo || item.pedido;
+  els.playerTitle.title = els.playerTitle.textContent;
+  els.playerSub.textContent = item.album || modeLabel(item.modo).text;
+  els.playerCurrentTime.textContent = "0:00";
+  els.playerDuration.textContent = "0:00";
+  els.playerSeek.value = "0";
+  els.audioEngine.volume = Number(els.playerVolume.value) || 0.85;
+  els.audioEngine.src = `/api/audio?id=${encodeURIComponent(item.id)}`;
+  els.audioEngine.play().catch(() => {
+    showToast("No se pudo reproducir el audio", "error");
+  });
+  updatePlayerHighlights();
+}
+
+function stepHistoryPlayer(delta) {
+  const playable = state.historial.filter((h) => h.archivo && h.existe !== false);
+  if (!playable.length) return;
+  const idx = playable.findIndex((h) => h.id === playingHistId);
+  const nextIdx = idx < 0 ? 0 : (idx + delta + playable.length) % playable.length;
+  playHistoryItem(playable[nextIdx]);
+}
+
+function closeMiniPlayer() {
+  els.audioEngine.pause();
+  els.audioEngine.removeAttribute("src");
+  els.audioEngine.load();
+  playingHistId = "";
+  els.miniPlayer.hidden = true;
+  updatePlayerHighlights();
 }
 
 function toggleColorPopover(open) {
@@ -653,13 +780,10 @@ function createHistoryNode(item) {
     const playBtn = document.createElement("button");
     playBtn.type = "button";
     playBtn.className = "row-action-btn";
-    playBtn.title = "Reproducir canción";
-    playBtn.setAttribute("aria-label", "Reproducir canción");
+    playBtn.title = "Escuchar en el reproductor integrado";
+    playBtn.setAttribute("aria-label", "Escuchar en el reproductor integrado");
     playBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>`;
-    playBtn.onclick = async () => {
-      const res = await apiPost("/api/play-file", { archivo: item.archivo });
-      if (!res.ok) showToast(res.error || "No se pudo reproducir", "error");
-    };
+    playBtn.onclick = () => playHistoryItem(item);
 
     const folderBtn = document.createElement("button");
     folderBtn.type = "button";
@@ -770,9 +894,20 @@ function renderAllTracks(immediate = false) {
 function renderHeaderActions() {
   const isQueue = state.activeView === "queue";
   const hasMissing = state.historial.some((h) => h.existe === false);
+  const hasFailed = state.canciones.some((c) => c.resultado === "error" || c.resultado === "cancelado");
+  els.btnRetryFailed.hidden = !isQueue || state.trabajando || !hasFailed;
   els.btnClearQueue.hidden = !isQueue || state.canciones.length === 0 || state.trabajando;
   els.btnPruneHistory.hidden = isQueue || !hasMissing;
   els.btnClearHistory.hidden = isQueue || state.historial.length === 0;
+}
+
+function renderSoundButton() {
+  const on = Boolean(state.sonido_fin);
+  els.btnSoundToggle.classList.toggle("is-on", on);
+  els.btnSoundToggle.setAttribute("aria-pressed", on ? "true" : "false");
+  els.btnSoundToggle.title = on ? "Sonido y aviso al terminar (activado)" : "Sonido y aviso al terminar (silenciado)";
+  els.soundIconOn.hidden = !on;
+  els.soundIconOff.hidden = on;
 }
 
 function renderOptions() {
@@ -881,6 +1016,7 @@ function renderChrome(immediate = false) {
   els.btnDownloadLabel.textContent = locked ? "Agregar a la cola" : "Descargar";
   els.btnStop.disabled = !locked || state.deteniendo;
 
+  renderSoundButton();
   renderOptions();
 
   els.tabQueueCount.textContent = String(state.canciones.length);
@@ -923,6 +1059,7 @@ function applySnapshot(snap, immediate = false) {
   if (typeof snap.incrustar_portada === "boolean") state.incrustar_portada = snap.incrustar_portada;
   if (snap.formato) state.formato = snap.formato;
   if (snap.color_acento) applyAccentColor(snap.color_acento);
+  if (typeof snap.sonido_fin === "boolean") state.sonido_fin = snap.sonido_fin;
   state.trabajando = Boolean(snap.trabajando);
   state.preparando = Boolean(snap.preparando);
   state.mensaje_preparando = snap.mensaje_preparando || "";
@@ -1095,6 +1232,9 @@ async function startDownload() {
     return;
   }
   const wasWorking = state.trabajando;
+  if (state.sonido_fin && "Notification" in window && Notification.permission === "default") {
+    Notification.requestPermission().catch(() => {});
+  }
   switchView("queue");
   const res = await apiPost("/api/download", {
     texto: els.songsInput.value,
@@ -1221,6 +1361,7 @@ function connectEvents() {
     }
 
     const dupSuffix = dupCount > 0 ? ` · ${dupCount} ya ${dupCount === 1 ? "existía" : "existían"}` : "";
+    notifyBatchComplete(okCount);
     if (data.faltantes && data.faltantes.length > 0) {
       showToast(
         `${okCount} en historial${dupSuffix} · ${data.faltantes.length} listas para reintentar`,
@@ -1301,6 +1442,75 @@ els.optAlbumFolder.addEventListener("click", () => {
 els.optExpandPlaylists.addEventListener("click", () => {
   persistSettings({ expandir_playlists: !state.expandir_playlists });
 });
+
+// Sound toggle & Accent color picker popover
+els.btnSoundToggle.addEventListener("click", () => {
+  persistSettings({ sonido_fin: !state.sonido_fin });
+  renderSoundButton();
+  if (state.sonido_fin) playFinishChime();
+});
+
+els.btnRetryFailed.addEventListener("click", async () => {
+  const res = await apiPost("/api/retry-failed");
+  if (!res.ok) {
+    showToast(res.error || "No se pudo reintentar", "error");
+    return;
+  }
+  if (res.state) applySnapshot(res.state, false);
+  showToast(`Reintentando ${res.reintentadas} canciones…`, "info");
+});
+
+// Integrated mini-player events
+els.btnPlayPause.addEventListener("click", () => {
+  if (!playingHistId) return;
+  if (els.audioEngine.paused) els.audioEngine.play().catch(() => {});
+  else els.audioEngine.pause();
+  updatePlayerHighlights();
+});
+
+els.btnPrevTrack.addEventListener("click", () => stepHistoryPlayer(-1));
+els.btnNextTrack.addEventListener("click", () => stepHistoryPlayer(1));
+els.btnPlayerClose.addEventListener("click", closeMiniPlayer);
+
+els.btnPlayerReveal.addEventListener("click", async () => {
+  const current = state.historial.find((h) => h.id === playingHistId);
+  if (!current || !current.archivo) return;
+  const res = await apiPost("/api/reveal-file", { archivo: current.archivo });
+  if (!res.ok) showToast(res.error || "No se pudo mostrar el archivo", "error");
+});
+
+els.playerVolume.addEventListener("input", () => {
+  els.audioEngine.volume = Number(els.playerVolume.value);
+});
+
+els.playerSeek.addEventListener("input", () => {
+  seekingPlayer = true;
+  if (Number.isFinite(els.audioEngine.duration)) {
+    const target = (Number(els.playerSeek.value) / 100) * els.audioEngine.duration;
+    els.playerCurrentTime.textContent = formatTime(target);
+  }
+});
+
+els.playerSeek.addEventListener("change", () => {
+  if (Number.isFinite(els.audioEngine.duration)) {
+    els.audioEngine.currentTime = (Number(els.playerSeek.value) / 100) * els.audioEngine.duration;
+  }
+  seekingPlayer = false;
+});
+
+els.audioEngine.addEventListener("loadedmetadata", () => {
+  els.playerDuration.textContent = formatTime(els.audioEngine.duration);
+});
+
+els.audioEngine.addEventListener("timeupdate", () => {
+  if (seekingPlayer || !Number.isFinite(els.audioEngine.duration) || els.audioEngine.duration <= 0) return;
+  els.playerCurrentTime.textContent = formatTime(els.audioEngine.currentTime);
+  els.playerSeek.value = String((els.audioEngine.currentTime / els.audioEngine.duration) * 100);
+});
+
+els.audioEngine.addEventListener("play", updatePlayerHighlights);
+els.audioEngine.addEventListener("pause", updatePlayerHighlights);
+els.audioEngine.addEventListener("ended", () => stepHistoryPlayer(1));
 
 // Accent color picker popover
 els.btnColorPicker.addEventListener("click", (ev) => {
