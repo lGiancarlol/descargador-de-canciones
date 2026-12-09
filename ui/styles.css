@@ -1995,8 +1995,9 @@ button:disabled {
 .track-leading {
   position: relative;
   z-index: 1;
-  width: 32px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
+  overflow: hidden;
   border-radius: 9px;
   background: var(--bg-inset);
   border: 1px solid var(--border-subtle);
@@ -2008,6 +2009,20 @@ button:disabled {
   font-variant-numeric: tabular-nums;
   color: var(--text-muted);
   transition: border-color 180ms var(--ease-out), background-color 180ms var(--ease-out), color 180ms var(--ease-out);
+}
+
+.track-cover {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity 180ms var(--ease-out);
+}
+
+.track-cover.is-loaded {
+  opacity: 1;
 }
 
 .track-row[data-active="true"] .track-leading {
@@ -2303,6 +2318,30 @@ button:disabled {
 
 .player-icon-btn:active {
   transform: scale(0.94);
+}
+
+.player-track-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.player-cover-wrap {
+  width: 38px;
+  height: 38px;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--accent-border);
+  background: var(--bg-inset);
+  flex-shrink: 0;
+}
+
+.player-cover {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 
 .player-track {

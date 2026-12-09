@@ -79,6 +79,8 @@ const els = {
   playerIconPlay: $("playerIconPlay"),
   playerIconPause: $("playerIconPause"),
   btnNextTrack: $("btnNextTrack"),
+  playerCoverWrap: $("playerCoverWrap"),
+  playerCover: $("playerCover"),
   playerTitle: $("playerTitle"),
   playerSub: $("playerSub"),
   playerCurrentTime: $("playerCurrentTime"),
@@ -103,7 +105,6 @@ const state = {
   preparando: false,
   mensaje_preparando: "",
   deteniendo: false,
-  actualizando_ytdlp: false,
   actualizando_app: false,
   actualizacion_app: { disponible: false, version: "", sha: "", nota: "" },
   ultima_completada: null,
@@ -304,6 +305,14 @@ function formatTime(secs) {
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
+function shortFolderPath(fullPath) {
+  const clean = (fullPath || "").trim();
+  if (clean.length <= 34) return clean;
+  const parts = clean.split(/[\\/]+/).filter(Boolean);
+  if (parts.length <= 2) return clean;
+  return `…\\${parts.slice(-2).join("\\")}`;
+}
+
 function playFinishChime() {
   if (!state.sonido_fin) return;
   try {
@@ -373,6 +382,14 @@ function playHistoryItem(item) {
   els.playerTitle.textContent = item.titulo || item.pedido;
   els.playerTitle.title = els.playerTitle.textContent;
   els.playerSub.textContent = item.album || modeLabel(item.modo).text;
+  els.playerCoverWrap.hidden = true;
+  els.playerCover.onload = () => {
+    els.playerCoverWrap.hidden = false;
+  };
+  els.playerCover.onerror = () => {
+    els.playerCoverWrap.hidden = true;
+  };
+  els.playerCover.src = `/api/cover?id=${encodeURIComponent(item.id)}`;
   els.playerCurrentTime.textContent = "0:00";
   els.playerDuration.textContent = "0:00";
   els.playerSeek.value = "0";
@@ -396,6 +413,10 @@ function closeMiniPlayer() {
   els.audioEngine.pause();
   els.audioEngine.removeAttribute("src");
   els.audioEngine.load();
+  els.playerCover.onload = null;
+  els.playerCover.onerror = null;
+  els.playerCover.removeAttribute("src");
+  els.playerCoverWrap.hidden = true;
   playingHistId = "";
   els.miniPlayer.hidden = true;
   updatePlayerHighlights();
@@ -742,6 +763,16 @@ function createHistoryNode(item) {
   const leading = document.createElement("div");
   leading.className = "track-leading";
   leading.innerHTML = leadingMarkup(item, 0);
+  if (item.archivo && exists) {
+    const img = document.createElement("img");
+    img.className = "track-cover";
+    img.alt = "";
+    img.loading = "lazy";
+    img.onload = () => img.classList.add("is-loaded");
+    img.onerror = () => img.remove();
+    img.src = `/api/cover?id=${encodeURIComponent(item.id)}`;
+    leading.appendChild(img);
+  }
 
   const main = document.createElement("div");
   main.className = "track-main";
@@ -1021,7 +1052,7 @@ function renderChrome(immediate = false) {
   }
 
   if (state.carpeta) {
-    els.folderPath.textContent = state.carpeta;
+    els.folderPath.textContent = shortFolderPath(state.carpeta);
     els.folderPath.title = state.carpeta;
   }
 
@@ -1083,7 +1114,6 @@ function applySnapshot(snap, immediate = false) {
   state.preparando = Boolean(snap.preparando);
   state.mensaje_preparando = snap.mensaje_preparando || "";
   state.deteniendo = Boolean(snap.deteniendo);
-  state.actualizando_ytdlp = Boolean(snap.actualizando_ytdlp);
   state.actualizando_app = Boolean(snap.actualizando_app);
   if (snap.actualizacion_app) state.actualizacion_app = snap.actualizacion_app;
   state.ultima_completada = snap.ultima_completada || null;
@@ -1334,18 +1364,6 @@ function connectEvents() {
     renderChrome(false);
   });
 
-  sse.addEventListener("ytdlp_update", (ev) => {
-    const data = JSON.parse(ev.data);
-    state.actualizando_ytdlp = Boolean(data.actualizando);
-    if (typeof data.problema_entorno === "string") {
-      state.problema_entorno = data.problema_entorno;
-    }
-    renderChrome(false);
-    if (!data.actualizando && data.mensaje) {
-      showToast(data.mensaje, data.ok ? "success" : "error");
-    }
-  });
-
   sse.addEventListener("app_update", (ev) => {
     const data = JSON.parse(ev.data);
     if (data.actualizacion_app) state.actualizacion_app = data.actualizacion_app;
@@ -1594,6 +1612,24 @@ document.addEventListener("keydown", (ev) => {
   if (ev.key === "Escape" && !els.colorPopover.hidden) {
     toggleColorPopover(false);
     els.btnColorPicker.focus();
+    return;
+  }
+  if (!playingHistId || els.miniPlayer.hidden) return;
+  const tag = (document.activeElement && document.activeElement.tagName) || "";
+  if (tag === "TEXTAREA" || tag === "INPUT" || tag === "SELECT") return;
+
+  if (ev.code === "Space" && tag !== "BUTTON") {
+    ev.preventDefault();
+    if (els.audioEngine.paused) els.audioEngine.play().catch(() => {});
+    else els.audioEngine.pause();
+    updatePlayerHighlights();
+  } else if (ev.key === "ArrowLeft") {
+    ev.preventDefault();
+    els.audioEngine.currentTime = Math.max(0, (els.audioEngine.currentTime || 0) - 5);
+  } else if (ev.key === "ArrowRight") {
+    ev.preventDefault();
+    const dur = Number.isFinite(els.audioEngine.duration) ? els.audioEngine.duration : Infinity;
+    els.audioEngine.currentTime = Math.min(dur, (els.audioEngine.currentTime || 0) + 5);
   }
 });
 

@@ -1104,7 +1104,6 @@ class ControladorApp:
             "preparando": self.preparando,
             "mensaje_preparando": self.mensaje_preparando,
             "deteniendo": self.deteniendo,
-            "actualizando_ytdlp": self.actualizando_ytdlp,
             "actualizando_app": self.actualizando_app,
             "actualizacion_app": dict(self.actualizacion_app),
             "ultima_completada": dict(self.ultima_completada) if self.ultima_completada else None,
@@ -1615,16 +1614,6 @@ class ControladorApp:
         except OSError as error:
             return False, f"No se pudo mostrar el archivo: {error}"
 
-    def reproducir_archivo(self, ruta):
-        ruta_abs, err = self._validar_archivo_conocido(ruta)
-        if err:
-            return False, err
-        try:
-            os.startfile(ruta_abs)
-            return True, ""
-        except OSError as error:
-            return False, f"No se pudo reproducir el archivo: {error}"
-
     def limpiar_cola(self):
         with self._lock:
             if self.trabajando:
@@ -1658,57 +1647,6 @@ class ControladorApp:
         self._guardar_historial(guardar)
         self.bus.publicar("snapshot", snap)
         return True, {"state": snap, "eliminados": eliminados}
-
-    def actualizar_ytdlp(self):
-        with self._lock:
-            if self.trabajando:
-                return False, "Espera a que terminen las descargas activas."
-            if self.actualizando_ytdlp:
-                return False, "Ya se está actualizando yt-dlp."
-            if not PYTHON.exists():
-                return False, "No se encontró el entorno de Python."
-            self.actualizando_ytdlp = True
-        self.bus.publicar("ytdlp_update", {"actualizando": True})
-
-        def _correr():
-            ok = False
-            version = ""
-            mensaje = ""
-            try:
-                proc = subprocess.run(
-                    [str(PYTHON), "-m", "pip", "install", "--disable-pip-version-check", "-q", "-U", "yt-dlp[default]"],
-                    capture_output=True, text=True, encoding="utf-8", errors="replace",
-                    creationflags=SIN_VENTANA, timeout=180,
-                )
-                if proc.returncode == 0:
-                    ver = subprocess.run(
-                        [str(PYTHON), "-m", "yt_dlp", "--version"],
-                        capture_output=True, text=True, encoding="utf-8", errors="replace",
-                        creationflags=SIN_VENTANA, timeout=20,
-                    )
-                    version = (ver.stdout or "").strip()
-                    ok = True
-                    mensaje = f"yt-dlp actualizado ({version})" if version else "yt-dlp actualizado"
-                else:
-                    err = (proc.stderr or proc.stdout or "").strip().splitlines()
-                    mensaje = err[-1][:120] if err else "No se pudo actualizar yt-dlp"
-            except Exception as error:
-                mensaje = f"Error al actualizar: {error}"
-            finally:
-                problema = comprobar()
-                with self._lock:
-                    self.actualizando_ytdlp = False
-                    self.problema_entorno = problema
-                self.bus.publicar("ytdlp_update", {
-                    "actualizando": False,
-                    "ok": ok,
-                    "version": version,
-                    "mensaje": mensaje,
-                    "problema_entorno": problema,
-                })
-
-        threading.Thread(target=_correr, daemon=True).start()
-        return True, {"actualizando": True}
 
     def _leer_version_local(self):
         try:
@@ -1927,6 +1865,29 @@ def relanzar_app(destino_base):
         pass
 
 
+def extraer_portada_audio(ruta_abs):
+    """Lee la carátula incrustada (APIC en MP3 o covr en M4A) usando mutagen."""
+    ext = Path(ruta_abs).suffix.lower()
+    try:
+        if ext == ".mp3":
+            from mutagen.id3 import ID3
+            tags = ID3(ruta_abs)
+            for frame in tags.getall("APIC"):
+                if frame.data:
+                    return bytes(frame.data), (frame.mime or "image/jpeg")
+        elif ext == ".m4a":
+            from mutagen.mp4 import MP4, MP4Cover
+            mp4 = MP4(ruta_abs)
+            covers = mp4.tags.get("covr") if mp4.tags else None
+            if covers:
+                cover = covers[0]
+                mime = "image/png" if getattr(cover, "imageformat", None) == MP4Cover.FORMAT_PNG else "image/jpeg"
+                return bytes(cover), mime
+    except Exception:
+        pass
+    return None, ""
+
+
 def _mostrar_en_explorador(ruta_abs):
     """Abre el Explorador de Windows con el archivo exacto seleccionado."""
     try:
@@ -2096,6 +2057,22 @@ def crear_handler(controlador):
             except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
                 pass
 
+        def _servir_portada(self, hist_id):
+            ruta_abs, err = controlador.buscar_audio_historial(hist_id)
+            if err or not ruta_abs:
+                self.send_error(HTTPStatus.NOT_FOUND)
+                return
+            datos, mime = extraer_portada_audio(ruta_abs)
+            if not datos:
+                self.send_error(HTTPStatus.NOT_FOUND)
+                return
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", mime or "image/jpeg")
+            self.send_header("Cache-Control", "private, max-age=3600")
+            self.send_header("Content-Length", str(len(datos)))
+            self.end_headers()
+            self.wfile.write(datos)
+
         def do_GET(self):
             parsed = urllib.parse.urlsplit(self.path)
             ruta = parsed.path
@@ -2111,6 +2088,9 @@ def crear_handler(controlador):
             elif ruta == "/api/audio":
                 qs = urllib.parse.parse_qs(parsed.query)
                 self._servir_audio((qs.get("id") or [""])[0])
+            elif ruta == "/api/cover":
+                qs = urllib.parse.parse_qs(parsed.query)
+                self._servir_portada((qs.get("id") or [""])[0])
             else:
                 self.send_error(HTTPStatus.NOT_FOUND)
 
@@ -2179,18 +2159,6 @@ def crear_handler(controlador):
                 ok, err = controlador.revelar_archivo(datos.get("archivo", ""))
                 self._enviar_json(
                     {"ok": True} if ok else {"ok": False, "error": err},
-                    HTTPStatus.OK if ok else HTTPStatus.BAD_REQUEST,
-                )
-            elif ruta == "/api/play-file":
-                ok, err = controlador.reproducir_archivo(datos.get("archivo", ""))
-                self._enviar_json(
-                    {"ok": True} if ok else {"ok": False, "error": err},
-                    HTTPStatus.OK if ok else HTTPStatus.BAD_REQUEST,
-                )
-            elif ruta == "/api/update-ytdlp":
-                ok, res = controlador.actualizar_ytdlp()
-                self._enviar_json(
-                    {"ok": True, **res} if ok else {"ok": False, "error": res},
                     HTTPStatus.OK if ok else HTTPStatus.BAD_REQUEST,
                 )
             elif ruta == "/api/app-update":
